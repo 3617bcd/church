@@ -32,18 +32,18 @@ function render() {
 function updateKeep(){const yes=shelf.includes(current.n);el('keep').textContent=yes?'서재에서 제거':'서재에 저장';el('keep').setAttribute('aria-pressed',yes)}
 function read(n){
   current=hymns[n-1];if(!current)return;
-  el('studio').hidden=true;el('studio').replaceChildren();el('score').hidden=false;el('score').style.display='block';
+  closeStudio();el('studio').hidden=true;el('studio').replaceChildren();el('score').hidden=false;el('score').style.display='block';
   el('songNumber').textContent='새찬송가 '+n+'장';el('songTitle').textContent=current.title;
   el('facts').innerHTML=[current.theme,current.key,current.meter].map(v=>'<span class="tag">'+esc(v)+'</span>').join('');
   el('score').src='scores/'+n+'.png';el('score').alt=n+'장 '+current.title+' · 가사가 기보된 악보';
   el('verses').innerHTML=current.verses.map(v=>'<p>'+esc(v)+'</p>').join('');
-  el('prev').disabled=n===1;el('next').disabled=n===645;el('arrange').hidden=![305,115].includes(n);el('arrange').textContent='편곡 열기';
+  el('prev').disabled=n===1;el('next').disabled=n===645;el('arrange').hidden=false;el('arrange').textContent='악보 편집';
   updateKeep();if(!el('reader').open)el('reader').showModal();el('reader').scrollTop=0;
 }
 function route(){
  const hash=location.hash.slice(1), match=hash.match(/^hymn\/(\d+)$/);
  if(match&&hymns[Number(match[1])-1]){if(!el('results'))render();read(+match[1]);return}
- if(el('reader').open)el('reader').close();
+ if(el('reader').open){closeStudio();el('reader').close()}
  const next=['saved','guide'].includes(hash)?hash:'library';if(next!==view){query=theme='';pageNum=1}view=next;render();
 }
 const closeReader=()=>{location.hash=view};
