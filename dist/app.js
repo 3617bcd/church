@@ -1,20 +1,54 @@
-const songs=[
- {t:'나 같은 죄인 살리신',en:'Amazing Grace',cat:'찬송가',num:'새찬송가 305장',theme:'은혜',key:0,color:'#e7dfc8',meter:'3/4',sections:[[[[-5,1]],[[0,2],[4,.5],[0,.5]],[[4,2],[2,1]]],[[[0,2],[-3,1]],[[-5,3]]]]},
- {t:'기쁘다 구주 오셨네',en:'Joy to the World',cat:'찬송가',num:'새찬송가 115장',theme:'성탄',key:2,color:'#d3e0d4',meter:'2/4',sections:[[[[12,1],[11,.75],[9,.25]],[[7,1.5],[5,.5]]],[[[4,1],[2,1]],[[0,2]]]]},
- {t:'아침의 감사',en:'A Morning of Thanks',cat:'복음성가',num:'찬양서가 창작 예시',theme:'감사',key:5,color:'#e9d5c7',meter:'4/4',sections:[[[[0,1],[4,1],[7,2]],[[5,1],[4,1],[2,2]]],[[[4,1],[5,1],[7,1],[9,1]],[[7,2],[0,2]]]]}
-];
-const keys=['C','D♭','D','E♭','E','F','G♭','G','A♭','A','B♭','B'],degrees=[0,2,4,5,7,9,11],letters=['C','D','E','F','G','A','B'];
-let saved=JSON.parse(localStorage.getItem('hymn-shelf')||'[]'),page='library',filter='전체',query='',sel=0,form=[],target=0,inst=0,ver=0;
-const $=id=>document.getElementById(id),mark=i=>'<svg width="16" height="19" viewBox="0 0 16 20"><path d="M3 2h10v15l-5-3-5 3z" stroke="currentColor" stroke-width="1.6" fill="'+(saved.includes(i)?'currentColor':'none')+'"/></svg>';
-function canvas(c){let w=c.clientWidth||400,h=c.clientHeight||140,d=devicePixelRatio||1;c.width=w*d;c.height=h*d;let g=c.getContext('2d');g.scale(d,d);return [g,w,h]}
-function line(g,x,y,a,b){g.beginPath();g.moveTo(x,y);g.lineTo(a,b);g.stroke()}
-function head(g,x,y,d,n){g.beginPath();g.ellipse(x,y,d*.69,d*.46,-.35,0,Math.PI*2);if(n>=2)g.stroke();else g.fill();if(n<4){line(g,x+d*.64,y,x+d*.64,y-d*3.3);if(n<1){g.beginPath();g.moveTo(x+d*.64,y-d*3.3);g.quadraticCurveTo(x+d*2.9,y-d*2,x+d*1.2,y-d);g.stroke()}}if([.75,1.5,3].includes(n)){g.beginPath();g.arc(x+d*1.2,y-2,1.5,0,7);g.fill()}}
-function engraving(c,i,hero=false){let [g,w,h]=canvas(c),s=songs[i],d=hero?11:8;g.fillStyle=g.strokeStyle=hero?'#c2b482':'#5b6052';g.translate(hero?-20:-13,hero?5:17);g.rotate(hero?0:-.045);for(let r=0;r<(hero?4:2);r++){let y=22+r*(hero?100:76);g.lineWidth=.8;for(let j=0;j<5;j++)line(g,-15,y+j*d,w+40,y+j*d);g.font=(d*7)+'px serif';g.fillText('𝄞',18,y+4*d);for(let k=0;k<18;k++){let x=73+k*(hero?36:28),ny=y+(2+((k*7+i+r)%8)/2-1.5)*d;head(g,x,ny,d,k%5===0?2:1);if(k%4===3)line(g,x+12,y,x+12,y+4*d);if(k%5===1){g.beginPath();g.moveTo(x,ny+d);g.quadraticCurveTo(x+18,ny+2.6*d,x+32,ny+.6*d);g.stroke()}}}}
-function render(){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.page===page));if(page==='guide'){guide();return}$('panel').innerHTML='<div class="bar"><div><span class="eyebrow">MUSIC LIBRARY</span><h2>'+ (page==='saved'?'내 서재':'악보 둘러보기')+'</h2></div><label class="find">⚲ <input id="search" placeholder="곡명, 주제, 키로 검색" aria-label="악보 검색"></label></div><div class="filters">'+['전체','찬송가','복음성가'].map(v=>'<button class="chip '+(v===filter?'on':'')+'" data-filter="'+v+'">'+v+'</button>').join('')+'<span class="count" id="count"></span></div><div class="grid" id="cards"></div>';$('search').value=query;$('search').oninput=e=>{query=e.target.value;cards()};cards()}
-function cards(){let ids=songs.map((_,i)=>i).filter(i=>{let s=songs[i];return(page!=='saved'||saved.includes(i))&&(filter==='전체'||filter===s.cat)&&[s.t,s.theme,s.en,keys[s.key],s.num].join(' ').toLowerCase().includes(query.trim().toLowerCase())});$('count').textContent=ids.length+'곡';$('cards').innerHTML=ids.map(i=>{let s=songs[i];return '<article class="card"><div class="cover" data-open="'+i+'" style="background:'+s.color+'"><canvas id="c'+i+'"></canvas><span class="flag">'+s.cat+'</span></div><button class="bookmark" data-save="'+i+'" aria-label="서재 저장" aria-pressed="'+saved.includes(i)+'">'+mark(i)+'</button><div class="info"><span class="sub">'+s.num+'</span><h3><button class="name" data-open="'+i+'">'+s.t+'</button></h3><span class="tag">'+keys[s.key]+' 장조</span><span class="tag">'+s.theme+'</span><div class="cardfoot"><span>악보 버전 2개</span><button data-open="'+i+'">악보 열기</button></div></div></article>'}).join('')||'<p class="empty">'+(page==='saved'&&!saved.length?'책갈피를 누르면 이곳에 악보가 모입니다.':'검색 조건에 맞는 악보가 없습니다.')+'</p>';ids.forEach(i=>engraving($('c'+i),i))}
-function guide(){let rows=[['출처 수집','블로그·교회 자료실의 곡명, 원문 URL, 게시자, 확인일을 출처 후보로 등록합니다. 원곡·번역·편곡·이미지별로 열람, 복제, 편곡, 배포 허용 범위를 확인하고 근거를 보관합니다.'],['곡과 버전 연결','별칭, 영문 제목, 작곡가와 첫 선율을 비교해 같은 곡 후보를 묶습니다. 편집자가 대조한 뒤 편곡자, 리듬, 화성, 악기 구성별 버전으로 연결합니다.'],['악보 디지털화','곡에는 대표 제목·별칭·주제를, 버전에는 이름·원키·허용 키·박자·음역·출처를 기록합니다. MusicXML을 우선 입력하고 스캔본은 악보 인식 후 음높이, 길이, 쉼표와 가사 정렬을 검수합니다.'],['조옮김','원본 음표와 코드에서 목표 키까지 음정을 계산합니다. 조표와 임시표를 다시 쓰고 원본과 변환본을 별도로 관리합니다.'],['악기별 편곡','실음 기준 선율에서 악기별 기보 음정과 음역을 적용합니다. 피아노 보이싱과 기타 운지는 별도 편곡 버전으로 검수합니다.'],['송 폼과 반복 기보','마디를 절·후렴·브리지 등의 구간에 연결하고 예배 순서대로 배치합니다. 연속 반복은 도돌이표로 압축하고 다른 끝맺음은 1·2번 괄호로 표현합니다. 펼친 연주 순서와 일치하는지 비교합니다.']];$('panel').innerHTML='<span class="eyebrow">ARCHIVE DESIGN</span><h2>서비스 설계</h2><p>무료 열람과 편곡을 위한 수집·제작 흐름입니다. 현재 라이브러리는 세 곡의 짧은 예시로 구성했습니다.</p>'+rows.map(([a,b])=>'<article class="guide"><h3>'+a+'</h3><p>'+b+'</p></article>').join('')+'<p class="note">구축 순서 · 검수형 수집대장 및 곡 목록 → MusicXML 편집·조옮김 → 악기별 검수·인쇄. 수집 자동화와 다중 사용자 저장은 후속 구현 범위입니다.</p>'}
-function openSong(i){sel=i;target=songs[i].key;inst=ver=0;form=[0,1];$('editor').showModal();edit()}
-function options(list,val){return list.map((v,i)=>'<option value="'+i+'" '+(i===val?'selected':'')+'>'+v+'</option>').join('')}
-function edit(){let s=songs[sel];$('editbody').innerHTML='<span class="eyebrow">SCORE STUDIO</span><h2>'+s.t+'</h2><p class="sub">'+s.en+' · '+s.num+' · 예시 발췌</p><div class="controls">'+[['버전','version',['기본 선율','코드 포함'],ver],['연주 키','key',keys,target],['악기','instrument',['플루트','B♭ 클라리넷'],inst]].map(([a,id,v,n])=>'<label class="control">'+a+'<select id="'+id+'">'+options(v,n)+'</select></label>').join('')+'</div><h3>송 폼</h3><p>'+form.map(n=>n?'B':'A').join(' → ')+'</p><button class="action" id="addA">A 추가</button><button class="action" id="addB">B 추가</button><button class="action" id="undo" '+(form.length<2?'disabled':'')+'>마지막 구간 제거</button><div class="sheet" id="score"></div><p class="note">연속된 같은 구간은 도돌이표와 반복 횟수로 표시합니다. 각 음 앞에 필요한 변화표를 표기합니다.</p>';['version','key','instrument'].forEach((id,i)=>$(id).onchange=e=>{let n=+e.target.value;if(i===0)ver=n;if(i===1)target=n;if(i===2)inst=n;edit()});$('addA').onclick=()=>{form.push(0);edit()};$('addB').onclick=()=>{form.push(1);edit()};$('undo').onclick=()=>{form.pop();edit()};let runs=[];form.forEach(v=>{if(runs.at(-1)?.v===v)runs.at(-1).n++;else runs.push({v,n:1})});runs.forEach(({v,n})=>{let row=document.createElement('div');row.innerHTML='<small>구간 '+(v?'B':'A')+' · 기보 '+keys[(target+inst*2)%12]+'장조'+(n>1?' · '+n+'회 반복':'')+'</small><canvas></canvas>';$('score').append(row);score(row.lastChild,s,v,n)})}
-function score(c,s,v,n){let [g,w]=canvas(c),d=7,y=48;g.fillStyle=g.strokeStyle='#243b32';for(let j=0;j<5;j++)line(g,4,y+d*j,w-5,y+d*j);g.font='42px serif';g.fillText('𝄞',2,75);g.font='bold 15px serif';g.fillText(s.meter.split('/')[0],32,60);g.fillText(s.meter.split('/')[1],32,74);let x=56;if(n>1){g.fillText('𝄆',42,73)}let bars=s.sections[v],written=target+inst*2,tonic=letters.indexOf(keys[written%12][0])+7*Math.floor(written/12);let units=bars.flat().length;let step=(w-x-18)/units;bars.forEach((bar,bi)=>{if(ver){g.font='bold 14px sans-serif';let chord=sel===0?(v?[0,0]:[0,0,0]):sel===1?(v?[0,0]:[0,7]):(v?[5,0]:[0,5]);g.fillText(keys[(written+chord[bi])%12],x,21)}bar.forEach(([p,dur])=>{let deg=tonic+degrees.indexOf((p%12+12)%12)+7*Math.floor(p/12),ny=y+4*d-(deg-2)*d/2;for(let z=y+5*d;z<=ny;z+=d)line(g,x-6,z,x+6,z);for(let z=y-d;z>=ny;z-=d)line(g,x-6,z,x+6,z);let natural=degrees[(deg%7+7)%7]+12*Math.floor(deg/7),acc=written+p-natural;g.font='16px serif';if(acc)g.fillText(acc>0?'♯':'♭',x-13,ny+4);head(g,x,ny,d,dur);x+=step});line(g,x-step*.35,y,x-step*.35,y+4*d)});if(n>1){g.font='26px serif';g.fillText('𝄇',w-22,75)}}
-document.addEventListener('click',e=>{let b=e.target.closest('[data-page],[data-filter],[data-open],[data-save]');if(!b)return;let t=b.dataset;if('page'in t){page=t.page;filter='전체';query='';render()}if('filter'in t){filter=t.filter;render()}if('open'in t)openSong(+t.open);if('save'in t){let i=+t.save;saved=saved.includes(i)?saved.filter(x=>x!==i):[...saved,i];localStorage.setItem('hymn-shelf',JSON.stringify(saved));cards()}});document.querySelector('.brand').onclick=()=>{page='library';filter='전체';query='';render()};render();engraving($('art'),2,true);window.onresize=()=>{engraving($('art'),2,true);if(page!=='guide')cards();if($('editor').open)edit()};
+const el = id => document.getElementById(id);
+let hymns = [], current, pageNum = 1, view = 'library', query = '', theme = '';
+let shelf = [];
+try {
+  const prior = JSON.parse(localStorage.getItem('hymn-shelf') || '[]');
+  shelf = JSON.parse(localStorage.getItem('hymn-shelf-v2') || 'null') ?? prior.map(i => [305,115][i]).filter(Boolean);
+} catch {}
+const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function listing() {
+  const term = query.trim().toLowerCase().replace(/\s/g,'');
+  const num = term.match(/^(\d+)장?$/);
+  const results = hymns.filter(h => (view !== 'saved' || shelf.includes(h.n)) && (!theme || theme === h.theme) && (num ? h.n === Number(num[1]) : [h.title,h.theme,h.key].some(s=>s.toLowerCase().replace(/\s/g,'').includes(term))));
+  const total = Math.max(1,Math.ceil(results.length/30));
+  pageNum = Math.min(total,pageNum);
+  el('count').textContent = results.length+'곡';
+  el('results').innerHTML = results.slice((pageNum-1)*30,pageNum*30).map(h =>
+    '<button class="entry" data-n="'+h.n+'"><span class="no">'+h.n+'장</span><strong>'+esc(h.title)+'</strong><small class="theme">'+esc(h.theme)+'</small><small>'+esc(h.key)+'</small><small class="meter">'+esc(h.meter)+'</small></button>').join('') || '<p class="empty">'+(view==='saved'&&!shelf.length?'악보에서 ‘서재에 저장’을 누르세요.':'조건에 맞는 곡이 없습니다.')+'</p>';
+  el('pages').innerHTML = total===1?'':'<button data-move="-1" '+(pageNum===1?'disabled':'')+'>이전</button><span>'+pageNum+' / '+total+'</span><button data-move="1" '+(pageNum===total?'disabled':'')+'>다음</button>';
+}
+function render() {
+  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.hash==='#'+view));
+  document.querySelector('.banner').hidden=view!=='library';
+  if(view==='guide'){
+    el('panel').innerHTML='<h2>서비스 설계</h2>'+[['자료 수집','곡마다 출처와 편곡·배포 허용 범위를 기록합니다.'],['버전 분류','장 번호와 곡명을 기준으로 원보와 악기별 판본을 연결합니다.'],['디지털화','제목·주제·키·박자·악보·가사를 한 곡으로 관리합니다.'],['조옮김과 악기','MusicXML 판본을 활용해 연주 키와 악기에 맞게 기보합니다.'],['송 폼','마디 범위를 정하고 반복 구간을 표시합니다.']].map(([h,p])=>'<article class="guide"><h3>'+h+'</h3><p>'+p+'</p></article>').join('');return;
+  }
+  el('panel').innerHTML='<div class="browse"><div><span class="eyebrow">HYMN INDEX</span><h2>'+(view==='saved'?'내 서재':'악보 목록')+' <small class="count" id="count"></small></h2></div><div class="browse-controls"><label><input id="search" type="search" placeholder="장 번호, 곡명, 키 검색" aria-label="장 번호, 곡명, 키 검색"></label><select id="themes" aria-label="주제 선택"><option value="">전체 주제</option>'+[...new Set(hymns.map(h=>h.theme))].map(t=>'<option>'+esc(t)+'</option>').join('')+'</select></div></div><div class="list" id="results"></div><div class="pages" id="pages"></div>';
+  el('search').value=query;el('themes').value=theme;
+  el('search').oninput=e=>{query=e.target.value;pageNum=1;listing()};
+  el('themes').onchange=e=>{theme=e.target.value;pageNum=1;listing()};
+  listing();
+}
+function updateKeep(){const yes=shelf.includes(current.n);el('keep').textContent=yes?'서재에서 제거':'서재에 저장';el('keep').setAttribute('aria-pressed',yes)}
+function read(n){
+  current=hymns[n-1];if(!current)return;
+  el('studio').hidden=true;el('studio').replaceChildren();el('score').hidden=false;el('score').style.display='block';
+  el('songNumber').textContent='새찬송가 '+n+'장';el('songTitle').textContent=current.title;
+  el('facts').innerHTML=[current.theme,current.key,current.meter].map(v=>'<span class="tag">'+esc(v)+'</span>').join('');
+  el('score').src='scores/'+n+'.png';el('score').alt=n+'장 '+current.title+' · 가사가 기보된 악보';
+  el('verses').innerHTML=current.verses.map(v=>'<p>'+esc(v)+'</p>').join('');
+  el('prev').disabled=n===1;el('next').disabled=n===645;el('arrange').hidden=![305,115].includes(n);el('arrange').textContent='편곡 열기';
+  updateKeep();if(!el('reader').open)el('reader').showModal();el('reader').scrollTop=0;
+}
+function route(){
+ const hash=location.hash.slice(1), match=hash.match(/^hymn\/(\d+)$/);
+ if(match&&hymns[Number(match[1])-1]){if(!el('results'))render();read(+match[1]);return}
+ if(el('reader').open)el('reader').close();
+ const next=['saved','guide'].includes(hash)?hash:'library';if(next!==view){query=theme='';pageNum=1}view=next;render();
+}
+const closeReader=()=>{location.hash=view};
+el('close').onclick=closeReader;el('reader').oncancel=e=>{e.preventDefault();closeReader()};
+el('keep').onclick=()=>{shelf=shelf.includes(current.n)?shelf.filter(n=>n!==current.n):[...shelf,current.n];localStorage.setItem('hymn-shelf-v2',JSON.stringify(shelf));updateKeep()};
+el('prev').onclick=()=>location.hash='hymn/'+(current.n-1);el('next').onclick=()=>location.hash='hymn/'+(current.n+1);
+el('panel').onclick=e=>{let row=e.target.closest('[data-n]'),move=e.target.closest('[data-move]');if(row)location.hash='hymn/'+row.dataset.n;if(move){pageNum+=Number(move.dataset.move);listing();el('panel').scrollIntoView()}};
+fetch('catalog.json').then(r=>r.json()).then(data=>{hymns=data;route();window.addEventListener('hashchange',route)}).catch(()=>el('panel').textContent='악보 목록을 불러오지 못했습니다. 새로고침해 주세요.');
