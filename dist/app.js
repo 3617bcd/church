@@ -69,7 +69,7 @@ function listing() {
   if(view==='mine'){
     const rows=copies.filter(c=>!term||(num?c.n===Number(num[1]):(c.name+copyOrigin(c)).toLowerCase().replace(/\s/g,'').includes(term)));
     el('count').textContent=copies.length+'개';
-    el('results').innerHTML=rows.map(c=>'<div class="mine-row"><button class="mine-open" data-open="'+c.id+'"><strong>'+esc(c.name)+'</strong><small>'+esc(copyOrigin(c))+' · '+new Date(c.updated).toLocaleDateString('ko-KR')+' 수정</small><span>'+copySummary(c).map(t=>'<span class="tag">'+esc(t)+'</span>').join('')+'</span></button><div class="row-actions"><button data-dup="'+c.id+'">복제</button><button data-del="'+c.id+'">삭제</button></div></div>').join('')
+    el('results').innerHTML=rows.map(c=>'<div class="mine-row"><button class="mine-open" data-open="'+c.id+'"><strong>'+esc(c.name)+'</strong><small>'+esc(copyOrigin(c))+' · '+new Date(c.updated).toLocaleDateString('ko-KR')+' 수정</small><span>'+copySummary(c).map(t=>'<span class="tag">'+esc(t)+'</span>').join('')+usageTags(usageOf(c.id))+'</span>'+usageLine(usageOf(c.id))+'</button><div class="row-actions"><button data-dup="'+c.id+'">복제</button><button data-del="'+c.id+'">삭제</button></div></div>').join('')
       || '<p class="empty">'+(copies.length?'조건에 맞는 악보가 없습니다.':'아직 가져온 악보가 없습니다. <a href="#library">악보 라이브러리</a>에서 곡을 골라 ‘내 악보로 가져오기’를 누르거나, 위의 ‘악보 파일 올리기’로 가진 악보를 올리세요.')+'</p>';
     el('pages').innerHTML='';return;
   }
@@ -77,9 +77,10 @@ function listing() {
   const total = Math.max(1,Math.ceil(results.length/30));
   pageNum = Math.min(total,pageNum);
   const mineCount=n=>copies.filter(c=>c.n===n).length;
-  el('count').textContent = results.length+'곡';
-  el('results').innerHTML = results.slice((pageNum-1)*30,pageNum*30).map(h =>
-    '<button class="entry" data-n="'+h.n+'"><span class="no">'+h.n+'장</span><strong>'+esc(h.title)+(mineCount(h.n)?' <em class="mine-badge">내 악보 '+mineCount(h.n)+'</em>':'')+'</strong><small class="theme">'+esc(h.theme)+'</small><small>'+esc(h.key)+'</small><small class="meter">'+esc(h.meter)+'</small></button>').join('') || '<p class="empty">조건에 맞는 곡이 없습니다.</p>';
+  const ups=term?copies.filter(c=>c.kind==='upload'&&(c.name+c.file).toLowerCase().replace(/\s/g,'').includes(term)):[];
+  el('count').textContent = results.length+'곡'+(ups.length?' · 내가 올린 악보 '+ups.length+'곡':'');
+  el('results').innerHTML = (ups.length?'<p class="eyebrow up-head">내가 올린 악보 (이 브라우저에만 저장)</p>'+ups.map(c=>'<button class="entry" data-open="'+c.id+'"><span class="no">'+FILE_KIND[c.fileType]+'</span><strong>'+esc(c.name)+usageBadge(usageOf(c.id))+'</strong><small class="theme">직접 올림</small><small>'+esc(c.file)+'</small><small class="meter"></small></button>').join('')+(results.length?'<p class="eyebrow up-head">새찬송가</p>':''):'')+results.slice((pageNum-1)*30,pageNum*30).map(h =>
+    '<button class="entry" data-n="'+h.n+'"><span class="no">'+h.n+'장</span><strong>'+esc(h.title)+(mineCount(h.n)?' <em class="mine-badge">내 악보 '+mineCount(h.n)+'</em>':'')+usageBadge(usageOfHymn(h.n))+'</strong><small class="theme">'+esc(h.theme)+'</small><small>'+esc(h.key)+'</small><small class="meter">'+esc(h.meter)+'</small></button>').join('') || (ups.length?'':'<p class="empty">조건에 맞는 곡이 없습니다.</p>');
   el('pages').innerHTML = total===1?'':'<button data-move="-1" '+(pageNum===1?'disabled':'')+'>이전</button><span>'+pageNum+' / '+total+'</span><button data-move="1" '+(pageNum===total?'disabled':'')+'>다음</button>';
 }
 function render() {
@@ -99,7 +100,9 @@ function render() {
   listing();
 }
 function updateImport(){
-  const mine=copies.filter(c=>c.n===current.n);
+  const mine=copies.filter(c=>c.n===current.n), u=usageOfHymn(current.n);
+  el('usage').innerHTML=u.sung.length||u.planned.length?usageLine(u):'';
+  el('contiPick').hidden=true;
   el('openMine').hidden=!mine.length;
   el('openMine').textContent='내 악보에서 열기'+(mine.length>1?' (최근 수정본 · 총 '+mine.length+'개)':'');
   el('import').textContent=mine.length?'한 번 더 가져오기':'내 악보로 가져오기';
@@ -124,7 +127,7 @@ function read(n){
     el('facts').textContent='조선예수교서회 · 원본 13쪽';
     el('score').src='scores/chansyongga-1920-p13.jpg';
     el('score').alt='찬송가 1920년판 원본 13쪽 · 제1장부터 제3장까지';
-    el('import').hidden=true;el('openMine').hidden=true;el('toConti').hidden=true;el('importNote').hidden=true;el('words').hidden=true;
+    el('import').hidden=true;el('openMine').hidden=true;el('toConti').hidden=true;el('contiPick').hidden=true;el('usage').innerHTML='';el('importNote').hidden=true;el('words').hidden=true;
     source.href='https://commons.wikimedia.org/wiki/File:찬숑가_(1920년).pdf';
     source.textContent='원본 전권 294쪽 · 퍼블릭 도메인';
   };
@@ -157,7 +160,21 @@ function route(){
 const closeReader=()=>{location.hash=lastList};
 el('close').onclick=closeReader;el('reader').oncancel=e=>{e.preventDefault();closeReader()};
 el('import').onclick=()=>{const c=createCopy(current.n);lastList='mine/'+c.id;location.hash='mine/'+c.id};
-el('toConti').onclick=()=>{const wk=thisSunday();contiWeek=wk;const c=createCopy(current.n);addToConti(contis.find(x=>x.date===wk)?.id,c.id);lastList='conti/'+wk;location.hash='conti/'+wk};
+el('toConti').onclick=()=>{const box=el('contiPick');box.hidden=!box.hidden;if(!box.hidden){el('pickWeek').value=thisSunday();fillPick()}};
+function fillPick(){
+  const wk=ymd(sundayOf(parseYmd(el('pickWeek').value||thisSunday()))),list=contis.filter(c=>c.date===wk);
+  el('pickWeekLabel').textContent=weekLabel(wk)+' · '+sundayLabel(wk);
+  el('pickConti').innerHTML=list.map(c=>'<option value="'+c.id+'">'+esc(c.title)+' ('+c.items.length+'곡)</option>').join('')+'<option value="">+ 새 콘티 (주일 예배)</option>';
+  const mine=copies.filter(c=>c.n===current.n).sort((a,b)=>b.updated-a.updated);
+  el('pickCopy').innerHTML=mine.map(c=>'<option value="'+c.id+'">내 악보의 ‘'+esc(c.name)+'’ 사용</option>').join('')+'<option value="">새로 가져와서 사용</option>';
+}
+el('pickWeek').onchange=fillPick;
+el('pickGo').onclick=()=>{
+  const wk=ymd(sundayOf(parseYmd(el('pickWeek').value||thisSunday())));contiWeek=wk;
+  const copy=copies.find(c=>c.id===el('pickCopy').value)||createCopy(current.n);
+  const target=el('pickConti').value||newConti(wk).id;
+  addToConti(target,copy.id);lastList='conti/'+wk;location.hash='conti/'+wk;
+};
 el('openMine').onclick=()=>{const c=copies.filter(x=>x.n===current.n).sort((a,b)=>b.updated-a.updated)[0];if(c){lastList='mine/'+c.id;location.hash='mine/'+c.id}};
 el('prev').onclick=()=>location.hash='hymn/'+(current.n-1);el('next').onclick=()=>location.hash='hymn/'+(current.n+1);
 el('panel').onclick=e=>{
@@ -330,4 +347,22 @@ function renderPicker(){
   const term=contiQuery.trim().toLowerCase().replace(/\s/g,''),num=term.match(/^(\d+)장?$/);
   const rows=copies.filter(c=>!term||(num?c.n===Number(num[1]):(c.name+copyOrigin(c)).toLowerCase().replace(/\s/g,'').includes(term)));
   el('pickList').innerHTML=rows.map(c=>'<li draggable="true" data-pick="'+c.id+'"><span class="grip" aria-hidden="true">⠿</span><span class="pname"><b>'+esc(c.name)+'</b><small>'+esc(copyOrigin(c))+'</small></span><button data-padd="'+c.id+'" aria-label="'+esc(c.name)+' 콘티에 넣기">+</button></li>').join('')||'<li class="note">'+(copies.length?'검색 결과가 없습니다.':'내 악보가 비어 있습니다. 라이브러리에서 가져오거나 파일을 올려 주세요.')+'</li>';
+}
+
+// ---------- 부른 기록 ----------
+// 콘티에 들어간 주(主日)를 기록으로 쓴다. 이번 주까지는 '부름', 그 뒤는 '예정'.
+function usageFrom(pred){
+  const now=thisSunday(),sung=[],planned=[];
+  contis.forEach(c=>{if(c.items.some(i=>pred(copies.find(x=>x.id===i.copyId)||{id:i.copyId})))(c.date<=now?sung:planned).push({date:c.date,title:c.title})});
+  const uniq=a=>[...new Map(a.sort((x,y)=>x.date.localeCompare(y.date)).map(x=>[x.date,x])).values()];
+  return {sung:uniq(sung),planned:uniq(planned)};
+}
+const usageOf=id=>usageFrom(c=>c.id===id);
+const usageOfHymn=n=>usageFrom(c=>c.n===n&&c.kind!=='upload');
+const shortDate=s=>{const d=parseYmd(s);return (d.getFullYear()!==new Date().getFullYear()?d.getFullYear()+'. ':'')+(d.getMonth()+1)+'/'+d.getDate()};
+function usageTags(u){return (u.sung.length?'<span class="tag sung">'+u.sung.length+'번 부름</span>':'')+(u.planned.length?'<span class="tag plan">예정 '+u.planned.length+'</span>':'')}
+function usageBadge(u){return u.sung.length?' <em class="mine-badge sung">'+u.sung.length+'번 부름</em>':''}
+function usageLine(u){
+  if(!u.sung.length&&!u.planned.length)return '';
+  return '<small class="usage">'+(u.sung.length?'부른 날: '+u.sung.map(x=>shortDate(x.date)).join(', ')+' (총 '+u.sung.length+'번)':'')+(u.planned.length?(u.sung.length?' · ':'')+'예정: '+u.planned.map(x=>shortDate(x.date)).join(', '):'')+'</small>';
 }

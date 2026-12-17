@@ -163,3 +163,14 @@ a.action{text-decoration:none;color:inherit}
 .key-table .ksolfa{font-size:11px;color:#6b766d}
 .key-table [aria-pressed=true]{background:#285041;color:#fff;border-color:#285041}
 .key-table [aria-pressed=true] .warn,.key-table [aria-pressed=true] .ksolfa,.key-table [aria-pressed=true] small{color:#ffe2b8}
+.conti-pick{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;background:#f3f7f2;border:1px solid #cfe0d4;border-radius:10px;padding:10px 12px;margin:8px 0}
+.conti-pick[hidden]{display:none}
+.conti-pick label{display:flex;gap:6px;align-items:center;font-size:14px}
+.conti-pick input,.conti-pick select{border:1px solid #cbd2c8;border-radius:6px;padding:4px 6px;font:inherit;font-size:14px;background:#fff}
+.conti-pick .note{margin:0;font-size:12px;flex-basis:100%}
+.usage{display:block;color:#3f6b4d;font-size:12px}
+#usage .usage{font-size:13px;margin-top:2px}
+.tag.sung{background:#e2f0e5;color:#245c39}.tag.plan{background:#fff2dc;color:#8a5a12}
+.mine-badge.sung{background:#e2f0e5;color:#245c39}
+.up-head{grid-column:1/-1;margin:10px 0 4px}
+.ed-top .usage{grid-column:2}
