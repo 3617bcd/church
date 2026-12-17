@@ -361,9 +361,29 @@ const Editor = (() => {
   function showSource(){if(s.view!=='source'){s.view='source';viewButtons();schedulePreview(0)}else{paintSelection();el('music').querySelector('.mbox.sel')?.scrollIntoView({block:'center',behavior:'smooth'})}}
 
   // ---------- 키·악기 ----------
+  // 키마다 선율(1성부)의 가장 낮은 음과 가장 높은 음. 조옮김과 같은 규칙(가까운 쪽으로 옮김)으로 계산한다.
+  const NAT={C:0,D:2,E:4,F:5,G:7,A:9,B:11}, SHARP=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'], FLAT=['C','D♭','D','E♭','E','F','G♭','G','A♭','A','B♭','B'];
+  // 회중이 무리 없이 부르는 음역의 참고값: 낮은 B♭3(A♯3) ~ 높은 D5
+  const SAFE_LOW=58, SAFE_HIGH=74;
+  function melodyRange(){
+    let lo=Infinity,hi=-Infinity;
+    s.mel.forEach(bar=>bar.forEach(n=>{const p=n.querySelector('pitch');if(!p||n.querySelector('grace'))return;
+      const m=(Number(p.querySelector('octave').textContent)+1)*12+NAT[p.querySelector('step').textContent]+Number(p.querySelector('alter')?.textContent||0);
+      lo=Math.min(lo,m);hi=Math.max(hi,m)}));
+    return lo<=hi?[lo,hi]:null;
+  }
+  const noteName=(m,key)=>([5,10,3,8,1,6].includes(key)?FLAT:SHARP)[((m%12)+12)%12]+(Math.floor(m/12)-1);
   function renderKey(){
-    const m=s.info.minor?'m':'';
-    el('tabBody').innerHTML='<h4>연주 키</h4><div class="chips keys">'+KEYS.map((k,i)=>'<button data-key="'+i+'" aria-pressed="'+(i===s.state.key)+'">'+k+m+(i===s.info.key?'<small>원조</small>':'')+'</button>').join('')+'</div><p class="note">키를 바꾸면 음표와 화음 기호가 함께 옮겨집니다.</p><h4>악기</h4><div class="chips">'+INSTRUMENTS.map(([v,t])=>'<button data-inst="'+v+'" aria-pressed="'+(v===s.state.instrument)+'">'+t+'</button>').join('')+'</div><p class="note">플루트와 클라리넷은 선율만 남기고, 클라리넷은 B♭ 악기에 맞게 한 음 올려 적습니다.</p>';
+    const m=s.info.minor?'m':'', base=melodyRange();
+    const shiftFor=i=>((i-s.info.key+6)%12+12)%12-6;
+    const rangeOf=i=>base&&[base[0]+shiftFor(i),base[1]+shiftFor(i)];
+    const cur=rangeOf(s.state.key);
+    el('tabBody').innerHTML='<h4>연주 키</h4>'
+      +(base?'<p class="range-now">'+KEYS[s.state.key]+m+' 키의 선율 음역 <b>'+noteName(cur[0],s.state.key)+' ~ '+noteName(cur[1],s.state.key)+'</b> <small>('+(cur[1]-cur[0])+'반음)</small></p>':'')
+      +'<div class="key-table" role="group" aria-label="키 선택">'+KEYS.map((k,i)=>{const r=rangeOf(i),safe=r&&r[0]>=SAFE_LOW&&r[1]<=SAFE_HIGH,low=r&&r[0]<SAFE_LOW,high=r&&r[1]>SAFE_HIGH;
+        return '<button data-key="'+i+'" aria-pressed="'+(i===s.state.key)+'" class="'+(safe?'fit':'')+'"><span class="kname">'+k+m+(i===s.info.key?' <small>원조</small>':'')+'</span>'+(r?'<span class="krange"><span class="'+(low?'warn':'')+'">'+noteName(r[0],i)+'</span> ~ <span class="'+(high?'warn':'')+'">'+noteName(r[1],i)+'</span></span><span class="ksolfa">'+(high?'높음':low?'낮음':'적당')+'</span>':'')+'</button>'}).join('')+'</div>'
+      +'<p class="note">가장 낮은 음 ~ 가장 높은 음 (가온 도 = C4). 초록 칸은 회중이 부르기 편한 참고 음역(B♭3 ~ D5) 안에 드는 키, 주황 글자는 그 범위를 벗어나는 음입니다. 키를 바꾸면 음표와 화음 기호가 함께 옮겨집니다.</p>'
+      +'<h4>악기</h4><div class="chips">'+INSTRUMENTS.map(([v,t])=>'<button data-inst="'+v+'" aria-pressed="'+(v===s.state.instrument)+'">'+t+'</button>').join('')+'</div><p class="note">플루트와 클라리넷은 선율만 남기고, 클라리넷은 B♭ 악기에 맞게 한 음 올려 적습니다. 위 음역은 실제로 소리 나는 음 기준입니다.</p>';
     el('tabBody').onclick=e=>{
       const k=e.target.closest('[data-key]'),inst=e.target.closest('[data-inst]');
       if(k){change(st=>st.key=Number(k.dataset.key));renderKey()}

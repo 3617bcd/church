@@ -154,3 +154,12 @@ a.action{text-decoration:none;color:inherit}
 .conti-new .primary{border-radius:20px;padding:7px 16px;font-weight:700}
 .weeks{margin:30px 0 10px}.weeks h3{font-size:15px;margin:0 0 6px}.weeks .chip{text-decoration:none;color:inherit;display:inline-block}.weeks small{opacity:.7}
 @media(max-width:860px){.conti-wrap{grid-template-columns:1fr}.picker{position:static;max-height:none}.pick-date{margin-left:0}}
+.range-now{margin:4px 0 8px;font-size:14px}.range-now b{font-size:16px}.range-now small{color:#6b766d}
+.key-table{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px}
+.key-table button{display:grid;gap:1px;text-align:left;border:1px solid #cbd4ca;border-radius:8px;background:#fff;padding:6px 8px;font-size:13px;line-height:1.3}
+.key-table button.fit{border-color:#8fbf9c;background:#f1f8f3}
+.key-table .kname{font-weight:700;font-size:15px}.key-table .kname small{font-weight:400;font-size:11px;color:#6b766d}
+.key-table .krange{font-variant-numeric:tabular-nums}.key-table .warn{color:#b0611a;font-weight:600}
+.key-table .ksolfa{font-size:11px;color:#6b766d}
+.key-table [aria-pressed=true]{background:#285041;color:#fff;border-color:#285041}
+.key-table [aria-pressed=true] .warn,.key-table [aria-pressed=true] .ksolfa,.key-table [aria-pressed=true] small{color:#ffe2b8}
