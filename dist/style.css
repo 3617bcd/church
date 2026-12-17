@@ -118,3 +118,39 @@ textarea:focus,.note-grid input:focus{outline:2px solid #8fb49b;border-color:#5e
 .file-view{display:block;max-width:100%;margin:16px auto;border:1px solid #d9ddd3;border-radius:8px;background:#fff}
 .file-view.pdf{width:100%;height:80vh}
 a.action{text-decoration:none;color:inherit}
+.mine-tabs{display:flex;gap:6px;margin:26px 0 6px}
+.mine-tabs a{text-decoration:none;color:#4d6355;border:1px solid #cbd4ca;border-radius:20px;padding:6px 16px;font-weight:600;font-size:15px;background:#fff}
+.mine-tabs [aria-selected=true]{background:#285041;color:#fff;border-color:#285041}
+.week-nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:16px 0}
+.week-nav button,.conti-head button,.conti-new button,.cact button,.pick-list button{border:1px solid #cbd4ca;border-radius:7px;background:#fff;padding:5px 11px;font-size:14px}
+.week-title{text-align:center;min-width:220px}.week-title h2{margin:0;font-size:24px}.week-title small{color:#6b766d}
+.pick-date{margin-left:auto;font-size:13px;color:#5b6b5f;display:flex;gap:6px;align-items:center}.pick-date input{border:1px solid #cbd2c8;border-radius:6px;padding:4px 6px;font:inherit}
+.conti-wrap{display:grid;grid-template-columns:280px minmax(0,1fr);gap:20px;align-items:start}
+.picker{background:#fff;border:1px solid #d9ddd3;border-radius:12px;padding:14px;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
+.picker h3{margin:0;font-size:16px}.picker input{width:100%;border:1px solid #cbd2c8;border-radius:7px;padding:6px 10px;margin:8px 0;font:inherit}
+.pick-list{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:5px}
+.pick-list li[data-pick]{display:flex;align-items:center;gap:8px;border:1px solid #e0e3db;border-radius:8px;padding:6px 8px;background:#fbfbf8;cursor:grab}
+.pick-list li[data-pick]:hover{border-color:#5e8b6d}
+.pname{display:grid;flex:1;min-width:0}.pname b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pname small{font-size:11px;color:#6b766d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.contis{display:grid;gap:16px}
+.conti{background:#fff;border:1px solid #d9ddd3;border-radius:12px;padding:14px}
+.conti.active{border-color:#5e8b6d;box-shadow:0 0 0 2px #dbe9df}
+.conti.dropping{background:#f4f9f5}
+.conti-head{display:flex;align-items:center;gap:8px}
+.ctitle{flex:1;font-family:inherit;font-size:20px;font-weight:700;border:1px solid transparent;border-radius:7px;padding:2px 6px;background:none;color:inherit;min-width:0}
+.ctitle:hover,.ctitle:focus{border-color:#cbd2c8;background:#fff;outline:0}
+.cmemo{width:100%;margin:8px 0;font-family:inherit;font-size:14px;border:1px solid #e0e3db;border-radius:7px;padding:6px 8px;resize:vertical;color:inherit}
+.citems{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.citem{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:10px;align-items:start;border:1px solid #e0e3db;border-radius:9px;padding:8px;background:#fbfbf8;cursor:grab}
+.citem.dragging{opacity:.5}.citem.before{box-shadow:0 -3px 0 #2f7a52}.citem.after{box-shadow:0 3px 0 #2f7a52}
+.citem .num{font:700 20px Georgia,serif;color:#2f7a52;text-align:center}
+.cmain{display:grid;gap:3px;min-width:0}.cmain a{color:inherit;text-decoration:none}.cmain a:hover strong{text-decoration:underline}.cmain small{color:#6b766d;font-size:12px}
+.gone{color:#9a3b22}
+.cnote{border:1px solid #e0e3db;border-radius:6px;padding:4px 8px;font:inherit;font-size:13px;background:#fff;margin-top:3px}
+.cact{display:flex;gap:4px}.cact button{padding:2px 8px;font-size:13px}
+.cdrop{border:1px dashed #c6cfc4;border-radius:9px;padding:10px;text-align:center;font-size:13px;color:#8b968c}
+.cdrop.before{border-color:#2f7a52;color:#2f7a52;background:#fff}
+.conti-new{display:flex;gap:8px;flex-wrap:wrap}
+.conti-new .primary{border-radius:20px;padding:7px 16px;font-weight:700}
+.weeks{margin:30px 0 10px}.weeks h3{font-size:15px;margin:0 0 6px}.weeks .chip{text-decoration:none;color:inherit;display:inline-block}.weeks small{opacity:.7}
+@media(max-width:860px){.conti-wrap{grid-template-columns:1fr}.picker{position:static;max-height:none}.pick-date{margin-left:0}}
