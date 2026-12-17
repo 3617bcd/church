@@ -73,6 +73,8 @@ const HymnArrangement = (() => {
   }
   function build(source,state){
     const doc=source.cloneNode(true), part=doc.querySelector('part'), bars=measures(doc);
+    // MusicXML 가사 줄 번호(1,3,5…)를 사람이 부르는 절 순서(1,2,3…)로 바꿔 표시한다.
+    const verseOrder=sourceInfo(source).verses;
     const originalKey=keyNumber(doc.querySelector('key'));
     const times=[];let time;
     bars.forEach(bar=>{time=bar.querySelector('attributes > time')||time;times.push(time)});
@@ -94,7 +96,7 @@ const HymnArrangement = (() => {
         if(custom){
           bar.querySelectorAll('barline').forEach(e=>e.remove());
           if(n===section.start){
-            addLabel(doc,bar,(section.name||'구간')+(section.repeat>1?' × '+section.repeat:''));
+            addLabel(doc,bar,(section.name||(section.verse?(verseOrder.indexOf(section.verse)+1)+'절':'구간'))+(section.repeat>1?' × '+section.repeat:''));
             if(section.repeat>1)applyRepeat(doc,bar,'left',section.repeat);
           }
           if(n===section.end&&section.repeat>1)applyRepeat(doc,bar,'right',section.repeat);
