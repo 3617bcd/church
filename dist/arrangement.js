@@ -47,7 +47,19 @@ const HymnArrangement = (() => {
     const start=Number(signature.querySelector('fifths').textContent);
     const fifths=mod(start+delta*7+5,12)-5;
     const shift=mod((fifths-start)*4,7);
-    for(const node of doc.querySelectorAll('key > fifths'))node.textContent=fifths;
+    for(const node of doc.querySelectorAll('key > fifths'))node.textContent=Number(node.textContent)+fifths-start;
+    for(const item of doc.querySelectorAll('harmony > root, harmony > bass')){
+      const tag=item.localName, step=item.querySelector(tag+'-step');
+      if(!step)continue;
+      const old=steps.indexOf(step.textContent), index=(old+shift)%7;
+      let alteration=item.querySelector(tag+'-alter');
+      const value=mod(natural[old]+Number(alteration?.textContent||0)+delta-natural[index]+6,12)-6;
+      step.textContent=steps[index];
+      if(value){
+        if(!alteration){alteration=doc.createElement(tag+'-alter');item.append(alteration)}
+        alteration.textContent=value;
+      }else alteration?.remove();
+    }
     for(const pitch of doc.querySelectorAll('pitch')){
       const step=pitch.querySelector('step'),oct=pitch.querySelector('octave');
       const old=steps.indexOf(step.textContent),index=(old+shift)%7;

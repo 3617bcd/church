@@ -38,6 +38,22 @@ function read(n){
   el('score').src='scores/'+n+'.png';el('score').alt=n+'장 '+current.title+' · 가사가 기보된 악보';
   el('verses').innerHTML=current.verses.map(v=>'<p>'+esc(v)+'</p>').join('');
   el('prev').disabled=n===1;el('next').disabled=n===645;el('arrange').hidden=false;el('arrange').textContent='악보 편집';
+  const edition=el('edition'), historicChapter=({1:1,5:3})[n];
+  edition.replaceChildren(new Option('21세기 새찬송가 · '+n+'장','modern'));
+  if(historicChapter)edition.add(new Option('찬숑가 (1920) · '+historicChapter+'장','1920'));
+  const source=el('scoreSource');
+  source.href='https://github.com/ccmhymn/sheet';source.textContent='악보·가사 출처';
+  edition.onchange=()=>{
+    if(edition.value==='modern'){read(n);return}
+    closeStudio();
+    el('songNumber').textContent='찬숑가 (1920) '+historicChapter+'장';
+    el('facts').textContent='조선예수교서회 · 원본 13쪽';
+    el('score').src='scores/chansyongga-1920-p13.jpg';
+    el('score').alt='찬숑가 원본 13쪽 · 제1장부터 제3장까지';
+    el('arrange').hidden=true;el('words').hidden=true;
+    source.href='https://commons.wikimedia.org/wiki/File:찬숑가_(1920년).pdf';
+    source.textContent='원본 전권 294쪽 · 퍼블릭 도메인';
+  };
   updateKeep();if(!el('reader').open)el('reader').showModal();el('reader').scrollTop=0;
 }
 function route(){
