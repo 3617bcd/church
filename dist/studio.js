@@ -427,21 +427,21 @@ const Editor = (() => {
   }
   function layout(){
     const h=s.hymn;
-    el('panel').innerHTML='<div class="editor"><div class="ed-top"><a href="#mine" class="back">← 내 악보</a><input id="copyName" class="copy-name" value="'+esc(s.copy.name)+'" aria-label="악보 이름"><p class="origin">원본: <a href="#hymn/'+h.n+'">새찬송가 '+h.n+'장 '+esc(h.title)+'</a> · 원본은 바뀌지 않습니다</p><div class="ed-actions"><span id="saveState" class="save">자동 저장</span><button id="undo">되돌리기</button><button id="redo">다시 실행</button><button id="resetAll">처음 가져온 상태로</button></div></div>'
+    el('panel').innerHTML='<div class="editor"><div class="ed-top"><a href="#mine" class="back">← 내 악보</a><input id="copyName" class="copy-name" value="'+esc(s.copy.name)+'" aria-label="악보 이름"><p class="origin">'+(h.n?'원본: <a href="#hymn/'+h.n+'">새찬송가 '+h.n+'장 '+esc(h.title)+'</a> · 원본은 바뀌지 않습니다':'직접 올린 악보 · '+esc(s.copy.file)+' · 이 브라우저에만 저장됩니다')+'</p><div class="ed-actions"><span id="saveState" class="save">자동 저장</span><button id="undo">되돌리기</button><button id="redo">다시 실행</button><button id="resetAll">처음 가져온 상태로</button></div></div>'
       +'<div class="ed-grid"><section class="ed-side"><div class="tabs" role="tablist"><button role="tab" data-tab="lyrics">가사</button><button role="tab" data-tab="form">송폼</button><button role="tab" data-tab="key">키·악기</button></div><div id="tabBody"></div></section>'
       +'<section class="ed-preview"><div class="preview-head"><div class="views" role="group" aria-label="악보 보기"><button data-view="source">원곡에서 편집</button><button data-view="result">결과 미리보기</button></div><span id="viewHint" class="note"></span><span id="previewStatus" role="status"></span></div><div id="lineEdit" class="line-edit" hidden><div class="line-head"><span class="line-verses" role="group" aria-label="절 선택"></span><span id="lineFit" class="fit" role="status"></span><button data-line="done">완료</button></div><textarea id="lineInput" rows="2" autocomplete="off" spellcheck="false" aria-label="이 절 가사를 이어서 고치기"></textarea><p class="note">그대로 이어서 치세요. 글자가 음표에 차례로 나뉘어 악보에 바로 보입니다. 띄어쓰기는 자유, 늘여 부르는 음표는 _ , 한 음표에 여러 글자는 [ ]. ↑↓ 다른 절 · Enter 완료</p></div><div id="music"></div><small class="credit">채보 <a href="https://ccm4u.tistory.com/" target="_blank" rel="noopener">깔끔이 CCM</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> · <a href="https://github.com/joshuakeum9-cell/hymnal" target="_blank" rel="noopener">MusicXML 출처</a></small></section></div><div id="toast" class="toast" role="status" hidden></div></div>';
-    el('copyName').oninput=e=>{s.copy.name=e.target.value.trim()||defaultName(h.n);s.copy.updated=Date.now();saveCopies()};
+    el('copyName').oninput=e=>{s.copy.name=e.target.value.trim()||(h.n?defaultName(h.n):s.copy.file);s.copy.updated=Date.now();saveCopies()};
     el('undo').onclick=()=>step('undo','redo');el('redo').onclick=()=>step('redo','undo');
     el('resetAll').onclick=()=>{if(confirm('이 악보의 키·가사·송폼 변경을 모두 지우고 처음 가져온 상태로 돌릴까요? 되돌리기로 다시 살릴 수 있습니다.')){change(st=>{st.key=s.info.key;st.instrument='choir';st.edits={};st.texts={};st.clips=[];st.form=[full(s.info.bars.length)]});renderTab()}};
     document.querySelector('.tabs').onclick=e=>{const t=e.target.closest('[data-tab]');if(t)setTab(t.dataset.tab)};
     bindLine();
     document.querySelector('.views').onclick=e=>{const b=e.target.closest('[data-view]');if(!b||b.dataset.view===s.view)return;s.view=b.dataset.view;viewButtons();schedulePreview(0)};
   }
-  async function open(copy,hymn){
+  async function open(copy,hymn,xmlText){
     close();const me=++token;
     el('panel').innerHTML='<p class="note">편집할 악보를 불러오는 중…</p>';
     try{
-      const [xml]=await Promise.all([fetch('parts/'+hymn.n+'.xml').then(r=>{if(!r.ok)throw Error('악보 파일');return r.text()}),loadEngine()]);
+      const [xml]=await Promise.all([xmlText!=null?xmlText:fetch('parts/'+hymn.n+'.xml').then(r=>{if(!r.ok)throw Error('악보 파일');return r.text()}),loadEngine()]);
       if(me!==token)return;
       const doc=new DOMParser().parseFromString(xml,'application/xml'),info=HymnArrangement.sourceInfo(doc);
       s={copy,hymn,doc,info,mel:info.bars.map(HymnArrangement.melody),state:stateFor(copy.id,info),tab:'lyrics',view:'source',verse:info.verses[0]||'',sel:null,undo:[],redo:[],mergeKey:null,mergeAt:0,timer:0,textTimer:0,rev:0,drag:null,activeRow:null,clipboard:null};

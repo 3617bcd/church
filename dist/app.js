@@ -17,7 +17,7 @@ const copyKey = id => 'hymn-copy-'+id;
 function saveCopies(){return store.set(COPIES,copies)}
 function loadCopies(){
   const saved=store.get(COPIES,null);
-  if(Array.isArray(saved)){copies=saved.filter(c=>c&&c.id&&hymns[c.n-1]);return}
+  if(Array.isArray(saved)){copies=saved.filter(c=>c&&c.id&&(c.kind==='upload'||hymns[c.n-1]));return}
   // 이전 버전의 '서재'와 곡별 편집 내용을 사본으로 옮긴다. 이전 데이터는 지우지 않는다.
   let shelf=store.get('hymn-shelf-v2',null);
   if(!Array.isArray(shelf))shelf=(store.get('hymn-shelf',[])||[]).map(i=>[305,115][i]).filter(Boolean);
@@ -34,22 +34,26 @@ function loadCopies(){
 }
 function createCopy(n,fromId){
   const now=Date.now(), from=fromId&&copies.find(c=>c.id===fromId);
-  const c={id:uid(),n,name:from?from.name+' 사본':defaultName(n),created:now,updated:now};
-  if(from){const s=store.raw(copyKey(from.id));if(s)try{localStorage.setItem(copyKey(c.id),s)}catch{}}
+  const c=from?{...from,id:uid(),name:from.name+' 사본',created:now,updated:now}:{id:uid(),n,name:defaultName(n),created:now,updated:now};
+  if(from){const s=store.raw(copyKey(from.id));if(s)try{localStorage.setItem(copyKey(c.id),s)}catch{}
+    if(from.kind==='upload')files.get(from.id).then(r=>r&&files.put(c.id,r))}
   copies.unshift(c);saveCopies();return c;
 }
 function deleteCopy(id){
   const c=copies.find(x=>x.id===id);if(!c)return false;
   if(!confirm('‘'+c.name+'’을(를) 내 악보에서 삭제할까요? 라이브러리 원본은 그대로 남습니다.'))return false;
-  copies=copies.filter(x=>x.id!==id);store.remove(copyKey(id));saveCopies();return true;
+  copies=copies.filter(x=>x.id!==id);store.remove(copyKey(id));if(c.kind==='upload')files.del(id);saveCopies();return true;
 }
 const KEY_NAMES=['C','D♭','D','E♭','E','F','G♭','G','A♭','A','B♭','B'];
 const keyIndex = k => ({C:0,Db:1,D:2,Eb:3,E:4,F:5,Gb:6,G:7,Ab:8,A:9,Bb:10,B:11})[k.replace(/m$/,'')];
+const FILE_KIND={musicxml:'MusicXML',pdf:'PDF',image:'이미지'};
+function copyOrigin(c){return c.kind==='upload'?'직접 올린 악보 · '+FILE_KIND[c.fileType]+' · '+c.file:'원본 새찬송가 '+c.n+'장 · '+hymns[c.n-1].title}
 function copySummary(c){
-  const h=hymns[c.n-1], s=store.get(copyKey(c.id),null), tags=[];
+  if(c.kind==='upload'&&c.fileType!=='musicxml')return ['보기 전용'];
+  const h=c.kind==='upload'?{key:''}:hymns[c.n-1], s=store.get(copyKey(c.id),null), tags=[];
   if(!s)return ['원본 그대로'];
   const minor=/m$/.test(h.key);
-  if(Number.isInteger(s.key)&&s.key!==keyIndex(h.key))tags.push('키 '+KEY_NAMES[keyIndex(h.key)]+(minor?'m':'')+' → '+KEY_NAMES[s.key]+(minor?'m':''));
+  if(h.key&&Number.isInteger(s.key)&&s.key!==keyIndex(h.key))tags.push('키 '+KEY_NAMES[keyIndex(h.key)]+(minor?'m':'')+' → '+KEY_NAMES[s.key]+(minor?'m':''));
   if(s.instrument==='flute')tags.push('플루트');else if(s.instrument==='clarinet')tags.push('클라리넷');
   if(s.edits&&Object.values(s.edits).some(b=>b&&Object.values(b).some(n=>n&&Object.keys(n).length)))tags.push('가사 수정');
   if(Array.isArray(s.form)&&(s.form.length>1||s.form.some(f=>f.repeat>1||f.name)))tags.push('송폼 '+s.form.length+'구간');
@@ -61,10 +65,10 @@ function listing() {
   const term = query.trim().toLowerCase().replace(/\s/g,'');
   const num = term.match(/^(\d+)장?$/);
   if(view==='mine'){
-    const rows=copies.filter(c=>!term||(num?c.n===Number(num[1]):(c.name+hymns[c.n-1].title).toLowerCase().replace(/\s/g,'').includes(term)));
+    const rows=copies.filter(c=>!term||(num?c.n===Number(num[1]):(c.name+copyOrigin(c)).toLowerCase().replace(/\s/g,'').includes(term)));
     el('count').textContent=copies.length+'개';
-    el('results').innerHTML=rows.map(c=>'<div class="mine-row"><button class="mine-open" data-open="'+c.id+'"><strong>'+esc(c.name)+'</strong><small>원본 새찬송가 '+c.n+'장 · '+esc(hymns[c.n-1].title)+' · '+new Date(c.updated).toLocaleDateString('ko-KR')+' 수정</small><span>'+copySummary(c).map(t=>'<span class="tag">'+esc(t)+'</span>').join('')+'</span></button><div class="row-actions"><button data-dup="'+c.id+'">복제</button><button data-del="'+c.id+'">삭제</button></div></div>').join('')
-      || '<p class="empty">'+(copies.length?'조건에 맞는 악보가 없습니다.':'아직 가져온 악보가 없습니다. <a href="#library">악보 라이브러리</a>에서 곡을 골라 ‘내 악보로 가져오기’를 누르세요.')+'</p>';
+    el('results').innerHTML=rows.map(c=>'<div class="mine-row"><button class="mine-open" data-open="'+c.id+'"><strong>'+esc(c.name)+'</strong><small>'+esc(copyOrigin(c))+' · '+new Date(c.updated).toLocaleDateString('ko-KR')+' 수정</small><span>'+copySummary(c).map(t=>'<span class="tag">'+esc(t)+'</span>').join('')+'</span></button><div class="row-actions"><button data-dup="'+c.id+'">복제</button><button data-del="'+c.id+'">삭제</button></div></div>').join('')
+      || '<p class="empty">'+(copies.length?'조건에 맞는 악보가 없습니다.':'아직 가져온 악보가 없습니다. <a href="#library">악보 라이브러리</a>에서 곡을 골라 ‘내 악보로 가져오기’를 누르거나, 위의 ‘악보 파일 올리기’로 가진 악보를 올리세요.')+'</p>';
     el('pages').innerHTML='';return;
   }
   const results = hymns.filter(h => (!theme || theme === h.theme) && (num ? h.n === Number(num[1]) : [h.title,h.theme,h.key].some(s=>s.toLowerCase().replace(/\s/g,'').includes(term))));
@@ -84,10 +88,11 @@ function render() {
     el('panel').innerHTML='<h2>서비스 설계</h2>'+[['가져와서 고치기','라이브러리 원본은 그대로 두고, 내 악보로 가져온 사본만 고칩니다. 같은 곡을 여러 번 가져와 예배마다 다르게 편곡할 수 있습니다.'],['자료 수집','곡마다 출처와 편곡·배포 허용 범위를 기록합니다.'],['버전 분류','장 번호와 곡명을 기준으로 원보와 악기별 판본을 연결합니다.'],['디지털화','제목·주제·키·박자·악보·가사를 한 곡으로 관리합니다.'],['조옮김과 악기','MusicXML 판본을 활용해 연주 키와 악기에 맞게 기보합니다. 화음 기호도 함께 옮깁니다.'],['가사','한 절을 문장으로 통째로 고치면 한 글자씩 음표에 자동으로 나뉘어 들어갑니다. 음표별로 한 칸씩 고칠 수도 있습니다.'],['송 폼','마디를 눌러 구간을 고르고 전주·절·후렴 같은 이름을 붙여 연주 순서를 만듭니다.']].map(([h,p])=>'<article class="guide"><h3>'+h+'</h3><p>'+p+'</p></article>').join('');return;
   }
   const mine=view==='mine';
-  el('panel').innerHTML='<div class="browse"><div><span class="eyebrow">'+(mine?'MY SCORES':'HYMN INDEX')+'</span><h2>'+(mine?'내 악보':'악보 목록')+' <small class="count" id="count"></small></h2></div><div class="browse-controls"><label><input id="search" type="search" placeholder="'+(mine?'이름, 장 번호 검색':'장 번호, 곡명, 키 검색')+'" aria-label="검색"></label>'+(mine?'':'<select id="themes" aria-label="주제 선택"><option value="">전체 주제</option>'+[...new Set(hymns.map(h=>h.theme))].map(t=>'<option>'+esc(t)+'</option>').join('')+'</select>')+'</div></div>'+(mine?'<p class="note">라이브러리에서 가져온 내 사본입니다. 여기서 고친 내용은 원본에 영향을 주지 않으며 이 브라우저에 저장됩니다.</p>':'')+'<div class="list" id="results"></div><div class="pages" id="pages"></div>';
+  el('panel').innerHTML='<div class="browse"><div><span class="eyebrow">'+(mine?'MY SCORES':'HYMN INDEX')+'</span><h2>'+(mine?'내 악보':'악보 목록')+' <small class="count" id="count"></small></h2></div><div class="browse-controls"><label><input id="search" type="search" placeholder="'+(mine?'이름, 장 번호 검색':'장 번호, 곡명, 키 검색')+'" aria-label="검색"></label>'+(mine?'':'<select id="themes" aria-label="주제 선택"><option value="">전체 주제</option>'+[...new Set(hymns.map(h=>h.theme))].map(t=>'<option>'+esc(t)+'</option>').join('')+'</select>')+'</div></div>'+(mine?'<div class="upload-row"><label class="upload primary">악보 파일 올리기<input type="file" id="upload" accept=".musicxml,.xml,.mxl,.pdf,image/*" multiple hidden></label><span class="note">MusicXML(.musicxml·.xml·.mxl)은 키·가사·송폼까지 편집, PDF·이미지는 보기만 됩니다. 올린 파일은 이 브라우저에만 저장되고 공개되지 않습니다.</span></div><p class="note" id="uploadStatus" role="status"></p><p class="note">라이브러리에서 가져오거나 직접 올린 내 사본입니다. 여기서 고친 내용은 원본에 영향을 주지 않습니다.</p>':'')+'<div class="list" id="results"></div><div class="pages" id="pages"></div>';
   el('search').value=query;
   el('search').oninput=e=>{query=e.target.value;pageNum=1;listing()};
   if(!mine){el('themes').value=theme;el('themes').onchange=e=>{theme=e.target.value;pageNum=1;listing()}}
+  else el('upload').onchange=e=>uploadFiles([...e.target.files]).then(()=>{e.target.value=''});
   listing();
 }
 function updateImport(){
@@ -135,9 +140,13 @@ function route(){
     if(!c){location.replace('#mine');return}
     navOn('mine');el('panel').dataset.ready='1';document.querySelector('.banner').hidden=true;
     if(view==='editor'&&Editor.isOpen(c.id))return;
-    view='editor';Editor.open(c,hymns[c.n-1]);return;
+    view='editor';
+    if(c.kind!=='upload'){Editor.open(c,hymns[c.n-1]);return}
+    Editor.close();el('panel').innerHTML='<p class="note">악보 파일을 여는 중…</p>';
+    files.get(c.id).then(rec=>{if(location.hash!=='#mine/'+c.id)return;if(!rec){el('panel').innerHTML='<p class="empty">이 브라우저에서 파일을 찾지 못했습니다. 다른 브라우저나 기기에서 올린 악보일 수 있습니다. <a href="#mine">내 악보</a></p>';return}
+      if(c.fileType==='musicxml')Editor.open(c,{n:null,title:c.name,verses:[]},rec.xml);else showFile(c,rec)});return;
   }
-  Editor.close();
+  Editor.close();closeFile();
   const next=['mine','guide'].includes(hash)?hash:'library';if(next!==view){query=theme='';pageNum=1}view=next;render();
 }
 const closeReader=()=>{location.hash=lastList};
@@ -155,3 +164,80 @@ el('panel').onclick=e=>{
   if(del&&deleteCopy(del.dataset.del))listing();
 };
 fetch('catalog.json').then(r=>r.json()).then(data=>{hymns=data;loadCopies();route();window.addEventListener('hashchange',route)}).catch(()=>el('panel').textContent='악보 목록을 불러오지 못했습니다. 새로고침해 주세요.');
+
+// ---------- 직접 올린 악보 (IndexedDB: 이 브라우저에만 저장, 서버로 보내지 않는다) ----------
+const files={
+  db:null,
+  open(){return this.db||(this.db=new Promise((ok,no)=>{const r=indexedDB.open('hymn-files',1);r.onupgradeneeded=()=>r.result.createObjectStore('files');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}))},
+  async run(mode,fn){const db=await this.open();return new Promise((ok,no)=>{const t=db.transaction('files',mode),req=fn(t.objectStore('files'));t.oncomplete=()=>ok(req?.result);t.onerror=()=>no(t.error)})},
+  get(id){return this.run('readonly',st=>st.get(id)).catch(()=>null)},
+  put(id,rec){return this.run('readwrite',st=>st.put(rec,id))},
+  del(id){return this.run('readwrite',st=>st.delete(id)).catch(()=>{})}
+};
+// .mxl(압축 MusicXML)을 푼다. 브라우저 내장 DecompressionStream 사용.
+async function unzipMxl(buf){
+  const dv=new DataView(buf),bytes=new Uint8Array(buf),dec=new TextDecoder();
+  let e=buf.byteLength-22;while(e>=0&&dv.getUint32(e,true)!==0x06054b50)e--;
+  if(e<0)throw Error('압축 파일이 아닙니다');
+  const entries={};let p=dv.getUint32(e+16,true);
+  for(let k=0,n=dv.getUint16(e+10,true);k<n;k++){
+    if(dv.getUint32(p,true)!==0x02014b50)break;
+    const method=dv.getUint16(p+10,true),size=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),local=dv.getUint32(p+42,true);
+    const name=dec.decode(bytes.subarray(p+46,p+46+nl)),start=local+30+dv.getUint16(local+26,true)+dv.getUint16(local+28,true);
+    entries[name]={method,start,size};p+=46+nl+xl+cl;
+  }
+  const read=async name=>{const x=entries[name];if(!x)return null;const raw=bytes.subarray(x.start,x.start+x.size);
+    if(x.method===0)return dec.decode(raw);
+    return new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()};
+  const container=await read('META-INF/container.xml');
+  const root=container&&new DOMParser().parseFromString(container,'application/xml').querySelector('rootfile')?.getAttribute('full-path');
+  const name=root||Object.keys(entries).find(n=>!n.startsWith('META-INF')&&/\.(xml|musicxml)$/i.test(n));
+  const xml=name&&await read(name);if(!xml)throw Error('악보 파일을 찾지 못했습니다');
+  return xml;
+}
+// 편집기가 다룰 수 있게 정리한다: 첫 파트만 남기고, 성부·조표·박자가 없으면 기본값을 넣는다.
+function normalizeXml(text){
+  const doc=new DOMParser().parseFromString(text,'application/xml'),root=doc.documentElement;
+  if(doc.querySelector('parsererror'))throw Error('MusicXML 형식이 아닙니다');
+  if(root.localName!=='score-partwise')throw Error('score-partwise 형식의 MusicXML만 편집할 수 있습니다');
+  const parts=[...root.children].filter(c=>c.localName==='part');
+  if(!parts.length||!parts[0].querySelector('measure'))throw Error('마디가 없는 악보입니다');
+  const first=parts[0],multi=parts.length>1;
+  parts.slice(1).forEach(x=>x.remove());
+  root.querySelector('part-list')?.querySelectorAll('score-part').forEach(sp=>{if(sp.getAttribute('id')!==first.getAttribute('id'))sp.remove()});
+  first.querySelectorAll('note').forEach(n=>{if(!n.querySelector('voice')){const v=doc.createElement('voice');v.textContent='1';n.append(v)}});
+  const m1=first.querySelector('measure');let at=[...m1.children].find(c=>c.localName==='attributes');
+  if(!at){at=doc.createElement('attributes');m1.prepend(at)}
+  const make=(tag,kids)=>{const n=doc.createElement(tag);kids.forEach(([t,v])=>{const c=doc.createElement(t);c.textContent=v;n.append(c)});return n};
+  if(!first.querySelector('attributes key')){const k=make('key',[['fifths','0']]),d=at.querySelector('divisions');d?d.after(k):at.prepend(k)}
+  if(!at.querySelector('time')){const t=make('time',[['beats','4'],['beat-type','4']]),k=at.querySelector('key');k?k.after(t):at.append(t)}
+  return {xml:new XMLSerializer().serializeToString(doc),multi};
+}
+async function uploadFiles(list){
+  const status=el('uploadStatus'),done=[],fail=[];
+  for(const f of list){
+    const ext=(f.name.split('.').pop()||'').toLowerCase(),base=f.name.replace(/\.[^.]+$/,'');
+    try{
+      let fileType,rec,note='',title='';
+      if(ext==='mxl'||ext==='xml'||ext==='musicxml'){
+        const raw=ext==='mxl'?await unzipMxl(await f.arrayBuffer()):await f.text();
+        const r=normalizeXml(raw);fileType='musicxml';rec={xml:r.xml};if(r.multi)note=' (여러 파트 중 첫 파트만)';
+        title=new DOMParser().parseFromString(r.xml,'application/xml').querySelector('work-title,movement-title')?.textContent?.trim()||'';
+      }else if(ext==='pdf'||f.type==='application/pdf'){fileType='pdf';rec={blob:f,type:'application/pdf'}}
+      else if(f.type.startsWith('image/')){fileType='image';rec={blob:f,type:f.type}}
+      else throw Error('지원하지 않는 파일 형식입니다');
+      const now=Date.now(),c={id:uid(),kind:'upload',fileType,file:f.name,name:title||base,created:now,updated:now};
+      await files.put(c.id,rec);copies.unshift(c);saveCopies();done.push(f.name+note);
+    }catch(err){fail.push(f.name+': '+(err.message||'읽지 못했습니다'))}
+  }
+  if(status)status.textContent=(done.length?done.length+'개를 올렸습니다: '+done.join(', ')+'. ':'')+(fail.length?'올리지 못한 파일: '+fail.join(' / '):'');
+  if(view==='mine')listing();
+}
+let fileUrl=null;
+function closeFile(){if(fileUrl){URL.revokeObjectURL(fileUrl);fileUrl=null}}
+function showFile(c,rec){
+  closeFile();fileUrl=URL.createObjectURL(rec.blob);
+  el('panel').innerHTML='<div class="editor"><div class="ed-top"><a href="#mine" class="back">← 내 악보</a><input id="copyName" class="copy-name" value="'+esc(c.name)+'" aria-label="악보 이름"><p class="origin">직접 올린 악보 · '+esc(c.file)+' · 이 브라우저에만 저장됩니다</p><div class="ed-actions"><a class="action" href="'+fileUrl+'" download="'+esc(c.file)+'">파일 내려받기</a></div></div><p class="note">'+FILE_KIND[c.fileType]+' 파일은 보기만 됩니다. 키·가사·송폼을 고치려면 같은 곡을 MusicXML로 올려 주세요.</p>'
+    +(c.fileType==='pdf'?'<iframe class="file-view pdf" src="'+fileUrl+'" title="'+esc(c.name)+'"></iframe>':'<img class="file-view" src="'+fileUrl+'" alt="'+esc(c.name)+' 악보">')+'</div>';
+  el('copyName').oninput=e=>{c.name=e.target.value.trim()||c.file;c.updated=Date.now();saveCopies()};
+}

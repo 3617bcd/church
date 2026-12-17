@@ -112,3 +112,9 @@ textarea:focus,.note-grid input:focus{outline:2px solid #8fb49b;border-color:#5e
 #lineInput{display:block;resize:none;line-height:1.6;width:100%;margin:8px 0 4px;font-family:inherit;font-size:18px;padding:8px 10px;border:1px solid #9fc2aa;border-radius:8px;color:inherit;background:#fff}
 #lineInput:focus{outline:2px solid #8fb49b}
 .line-edit .note{margin:0;font-size:12px}
+.upload-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:14px 0 4px}
+.upload{display:inline-block;border-radius:22px;padding:8px 18px;font-weight:700;cursor:pointer}
+.upload:focus-within{outline:2px solid #8fb49b}
+.file-view{display:block;max-width:100%;margin:16px auto;border:1px solid #d9ddd3;border-radius:8px;background:#fff}
+.file-view.pdf{width:100%;height:80vh}
+a.action{text-decoration:none;color:inherit}
