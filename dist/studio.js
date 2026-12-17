@@ -49,24 +49,26 @@ const Editor = (() => {
     st.edits[b][i][v]=text;
   }
   // 한 글자(한글·한자)마다 음표 하나. 영문은 단어 하나(하이픈으로 나눔), _ 는 빈 음표, 문장부호는 앞 글자에 붙는다.
+  // s·e 는 문장 안의 글자 위치(커서와 음표를 잇는 데 쓴다).
   function tokenize(text){
-    const out=[];let buf='';
-    const flush=()=>{if(buf){out.push({t:buf,end:false});buf=''}};
-    let group=null; // [ ] 안의 글자는 띄어쓰기까지 통째로 음표 하나
+    const out=[];let buf='',bs=0,group=null,gs=0,pos=0;
+    const flush=()=>{if(buf){out.push({t:buf,end:false,s:bs,e:pos});buf=''}};
     for(const ch of text){
-      if(group!==null){if(ch===']'){flush();out.push({t:group.trim(),end:false});group=null}else group+=ch;continue}
-      if(ch==='['){flush();group='';continue}
-      if(/\s/.test(ch)){flush();if(out.length)out[out.length-1].end=true;continue}
-      if(ch==='_'){flush();out.push({t:'',end:false});continue}
+      const at=pos;pos+=ch.length;
+      if(group!==null){if(ch===']'){out.push({t:group.trim(),end:false,s:gs,e:pos});group=null}else group+=ch;continue} // [ ] 안은 통째로 음표 하나
+      const fl=()=>{const p=pos;pos=at;flush();pos=p};
+      if(ch==='['){fl();group='';gs=at;continue}
+      if(/\s/.test(ch)){fl();if(out.length)out[out.length-1].end=true;continue}
+      if(ch==='_'){fl();out.push({t:'',end:false,s:at,e:pos});continue}
       if(HANGUL.test(ch)){
-        if(/^\d+\.$/.test(buf)){out.push({t:buf+ch,end:false});buf='';continue} // 악보 첫 음의 절 번호(예: 1.주)는 한 음표
-        flush();out.push({t:ch,end:false});continue;
+        if(/^\d+\.$/.test(buf)){out.push({t:buf+ch,end:false,s:bs,e:pos});buf='';continue} // 악보 첫 음의 절 번호(예: 1.주)는 한 음표
+        fl();out.push({t:ch,end:false,s:at,e:pos});continue;
       }
-      if(ch==='-'){flush();continue}
-      if(PUNCT.test(ch)&&!buf){if(out.length&&out[out.length-1].t)out[out.length-1].t+=ch;continue}
-      buf+=ch;
+      if(ch==='-'){fl();continue}
+      if(PUNCT.test(ch)&&!buf){const last=out[out.length-1];if(last&&last.t){last.t+=ch;last.e=pos}continue}
+      if(!buf)bs=at;buf+=ch;
     }
-    if(group!==null&&group.trim())out.push({t:group.trim(),end:false});
+    if(group!==null&&group.trim())out.push({t:group.trim(),end:false,s:gs,e:pos});
     flush();return out;
   }
   function catalogText(v){
@@ -112,15 +114,16 @@ const Editor = (() => {
     }
     return out;
   };
+  // 악보 위 가사: 음표마다 글자 칸(보기용)을 깔고, 칸을 누르면 그 절 전체를 한 줄 문장으로 이어서 고친다.
+  // 입력하는 동안(한글 조합 중 포함) 글자가 음표에 실시간으로 다시 나뉘어 칸에 보인다.
   function lyricLayer(){
     const f=overlayFrame();if(!f)return;
     const {layer,U,list}=f, verses=s.info.verses;
     if(list.length!==s.info.bars.length){layer.remove();return}
-    // 줄(시스템)마다 절별 가사 높이를 모은다. 가사가 없는 음표도 같은 줄 높이에 칸을 둔다.
     const rows=new Map();
     list.forEach(m=>{const st=m[0],sys=st.ParentMusicSystem;if(!rows.has(sys))rows.set(sys,{});const r=rows.get(sys);
       for(const se of st.staffEntries)for(const l of se.LyricsEntries||[]){const v=String(l.LyricsEntry.VerseNumber);r[v]=Math.max(r[v]||0,l.GraphicalLabel.PositionAndShape.AbsolutePosition.y)}});
-    let html='';s.order={};verses.forEach(v=>s.order[v]=[]);
+    let html='';
     list.forEach((m,bi)=>{
       const b=bi+1,staff=m[0],entries=melodyEntries(staff);
       // 꾸밈음은 악보 엔진이 따로 그리므로 칸을 두지 않고, 나머지 음표 순서로 맞춘다.
@@ -130,45 +133,79 @@ const Editor = (() => {
       const known=verses.map(v=>r[v]).filter(Boolean);
       const yOf=(v,k)=>r[v]||(known.length?Math.max(...known)+2.5*(k-verses.filter(x=>r[x]).length+1):base+2.5*k);
       entries.forEach(({se,g},k)=>{
-        const i=idx[k];
-        const head=g.notes[0].PositionAndShape.AbsolutePosition, cx=head.x+0.6;
+        const i=idx[k], head=g.notes[0].PositionAndShape.AbsolutePosition, cx=head.x+0.6;
         const lastY=yOf(verses[verses.length-1],verses.length-1);
         html+='<i class="gl" data-g="'+b+'.'+i+'" style="left:'+(cx*U)+'px;top:'+((head.y+1)*U)+'px;height:'+((lastY-head.y-2.6)*U)+'px"></i>';
-        verses.forEach((v,k)=>{
+        verses.forEach((v,vk)=>{
           const lab=(se.LyricsEntries||[]).find(l=>String(l.LyricsEntry.VerseNumber)===v)?.GraphicalLabel.PositionAndShape;
-          const w=Math.max(2.4,lab?(lab.BorderRight-lab.BorderLeft)+0.8:2.4), y=yOf(v,k);
-          html+='<input class="ly" data-b="'+b+'" data-i="'+i+'" data-v="'+esc(v)+'" value="'+esc(value(b,i,v))+'" style="left:'+((cx-w/2)*U)+'px;top:'+((y-2.05)*U)+'px;width:'+(w*U)+'px;height:'+(2.3*U)+'px;font-size:'+(1.6*U)+'px" aria-label="'+verseLabel(v)+' '+b+'번째 마디 '+(i+1)+'번째 음표" autocomplete="off" spellcheck="false">';
-          s.order[v].push(b+'.'+i);
+          const w=Math.max(2.4,lab?(lab.BorderRight-lab.BorderLeft)+0.8:2.4), y=yOf(v,vk);
+          html+='<span class="ly" role="button" tabindex="-1" data-b="'+b+'" data-i="'+i+'" data-v="'+esc(v)+'" style="left:'+((cx-w/2)*U)+'px;top:'+((y-2.05)*U)+'px;min-width:'+(w*U)+'px;height:'+(2.3*U)+'px;line-height:'+(2.3*U)+'px;font-size:'+(1.6*U)+'px" aria-label="'+verseLabel(v)+' '+b+'번째 마디 '+(i+1)+'번째 음표">'+esc(value(b,i,v))+'</span>';
         });
       });
     });
     layer.innerHTML=html;
-    const move=(t,d)=>{const o=s.order[t.dataset.v],k=o.indexOf(t.dataset.b+'.'+t.dataset.i)+d;if(k<0||k>=o.length)return;const [b,i]=o[k].split('.');const n=layer.querySelector('[data-b="'+b+'"][data-i="'+i+'"][data-v="'+t.dataset.v+'"]');n.focus();n.select()};
-    layer.oninput=e=>{
-      const t=e.target;if(!t.dataset.v)return;
-      let text=t.value,next=false;
-      if(/\s$/.test(text)&&!e.isComposing){text=text.trim();t.value=text;next=true} // 띄어쓰기를 치면 다음 음표로
-      const b=Number(t.dataset.b),i=Number(t.dataset.i),v=t.dataset.v;
-      change(st=>{setLyric(st,b,i,v,text.trim());st.texts[v]=sentence(v)},'ly'+b+'.'+i+'.'+v,true);
-      s.layerDirty=true;syncSide(v);
-      if(next)move(t,1);
-    };
-    layer.onkeydown=e=>{
-      const t=e.target;if(!t.dataset.v||e.isComposing)return;
-      const atStart=t.selectionStart===0&&t.selectionEnd===0, atEnd=t.selectionStart===t.value.length;
-      if(e.key==='Enter'||e.key==='Tab'){e.preventDefault();move(t,e.shiftKey?-1:1)}
-      else if(e.key==='ArrowRight'&&atEnd){e.preventDefault();move(t,1)}
-      else if(e.key==='ArrowLeft'&&atStart){e.preventDefault();move(t,-1)}
-      else if(e.key==='Backspace'&&!t.value){e.preventDefault();move(t,-1)}
+    layer.onclick=e=>{const t=e.target.closest('.ly');if(t)openLine(t.dataset.v,Number(t.dataset.b),Number(t.dataset.i))};
+    if(s.line)openLine(s.line.v,null,null,true);
+  }
+  const lineLabels=v=>{const m=new Map();el('music').querySelectorAll('.ly[data-v="'+v+'"]').forEach(n=>m.set(n.dataset.b+'.'+n.dataset.i,n));return m};
+  // 한 절 문장 편집 줄을 연다. 누른 음표의 글자가 선택된 상태로 시작해 그대로 이어서 치면 된다.
+  function openLine(v,b,i,keep){
+    const bar=el('lineEdit');if(!bar)return;
+    const reopen=keep&&s.line&&s.line.v===v;
+    const text=reopen?el('lineInput').value:(s.state.texts[v]||sentence(v));
+    s.line={v,slots:reopen?s.line.slots:slots(v)};
+    bar.hidden=false;
+    bar.querySelector('.line-verses').innerHTML=s.info.verses.map(x=>'<button data-lv="'+esc(x)+'" aria-pressed="'+(x===v)+'">'+verseLabel(x)+'</button>').join('');
+    const input=el('lineInput');input.value=text;fitHeight(input);
+    let at=0;
+    if(b!=null){const k=s.line.slots.findIndex(([x,y])=>x===b&&y===i),tok=tokenize(text)[k];if(tok){input.focus();input.setSelectionRange(tok.s,tok.e);at=k}}
+    if(!reopen&&b==null)input.focus();
+    paintLine(at);
+  }
+  function fitHeight(t){t.style.height='auto';t.style.height=Math.min(t.scrollHeight+2,140)+'px'}
+  function caretToken(input){
+    const toks=tokenize(input.value),c=input.selectionStart;
+    let k=toks.findIndex(t=>c<=t.e);return k<0?toks.length-1:k;
+  }
+  function paintLine(cur){
+    if(!s.line)return;
+    const {v,slots:sl}=s.line,input=el('lineInput'),toks=tokenize(input.value),labels=lineLabels(v);
+    el('music').querySelectorAll('.ly.on,.ly.cur,.ly.over,.gl.on').forEach(n=>n.classList.remove('on','cur','over'));
+    sl.forEach(([b,i],k)=>{const n=labels.get(b+'.'+i);if(!n)return;n.textContent=toks[k]?.t??'';n.classList.add('on');n.classList.toggle('over',k>=toks.length)});
+    const [cb,ci]=sl[Math.min(cur,sl.length-1)]||[];
+    const curLabel=labels.get(cb+'.'+ci);
+    if(curLabel){curLabel.classList.add('cur');el('music').querySelector('.gl[data-g="'+cb+'.'+ci+'"]')?.classList.add('on');
+      const r=curLabel.getBoundingClientRect(),box=el('music').closest('.ed-preview').getBoundingClientRect();
+      if(r.top<box.top+80||r.bottom>box.bottom-10)curLabel.scrollIntoView({block:'center'})}
+    const n=sl.length,m=toks.length,fit=el('lineFit');
+    fit.className='fit '+(m===n?'ok':'warn');
+    fit.textContent=(cur+1>n?'음표 밖':(Math.min(cur,n-1)+1)+'/'+n+'번째 음표')+' · '+(m===n?'글자 수가 딱 맞습니다':m>n?'글자가 '+(m-n)+'개 많습니다(끝 글자는 들어가지 않음)':'글자가 '+(n-m)+'개 모자랍니다(마지막 음표는 빈칸)');
+  }
+  function applyLine(){
+    if(!s.line)return;const {v,slots:sl}=s.line,text=el('lineInput').value,toks=tokenize(text);
+    change(st=>{sl.forEach(([b,i],k)=>setLyric(st,b,i,v,toks[k]?.t??''));st.texts[v]=text},'line'+v,true);
+    s.layerDirty=true;syncSide(v);
+  }
+  function closeLine(){
+    if(!s.line)return;s.line=null;const bar=el('lineEdit');if(bar)bar.hidden=true;
+    el('music').querySelectorAll('.ly.on,.ly.cur,.ly.over,.gl.on').forEach(n=>n.classList.remove('on','cur','over'));
+    if(s.layerDirty){s.layerDirty=false;schedulePreview(0)}
+  }
+  function bindLine(){
+    const input=el('lineInput'),bar=el('lineEdit');
+    const update=()=>{if(!s?.line)return;fitHeight(input);applyLine();paintLine(caretToken(input))};
+    input.oninput=update; // 한글 조합 중에도 input 이벤트가 오므로 칸이 실시간으로 바뀐다
+    input.onkeyup=input.onclick=()=>{if(s?.line)paintLine(caretToken(input))};
+    input.onkeydown=e=>{
+      if(e.isComposing)return;
+      if(e.key==='Escape'||e.key==='Enter'&&!e.shiftKey){e.preventDefault();closeLine()}
       else if(e.key==='ArrowDown'||e.key==='ArrowUp'){
-        const k=verses.indexOf(t.dataset.v)+(e.key==='ArrowDown'?1:-1),n=verses[k]&&layer.querySelector('[data-b="'+t.dataset.b+'"][data-i="'+t.dataset.i+'"][data-v="'+verses[k]+'"]');
-        if(n){e.preventDefault();n.focus();n.select()}
+        const k=s.info.verses.indexOf(s.line.v)+(e.key==='ArrowDown'?1:-1),v=s.info.verses[k];if(!v)return;
+        e.preventDefault();const [b,i]=s.line.slots[caretToken(input)]||[];openLine(v,b??null,i??null);
       }
     };
-    layer.addEventListener('focusin',e=>{const t=e.target;if(!t.dataset.v)return;layer.querySelectorAll('.gl.on').forEach(g=>g.classList.remove('on'));layer.querySelector('[data-g="'+t.dataset.b+'.'+t.dataset.i+'"]')?.classList.add('on');s.lastFocus=[t.dataset.b,t.dataset.i,t.dataset.v];if(s.verse!==t.dataset.v){s.verse=t.dataset.v;if(s.tab==='lyrics')renderSideLyrics()}});
-    layer.addEventListener('focusout',e=>{if(!layer.contains(e.relatedTarget)){layer.querySelectorAll('.gl.on').forEach(g=>g.classList.remove('on'));if(s.layerDirty){s.layerDirty=false;schedulePreview(600)}}});
-    if(s.lastFocus&&s.refocus){const [b,i,v]=s.lastFocus,n=layer.querySelector('[data-b="'+b+'"][data-i="'+i+'"][data-v="'+v+'"]');if(n){n.focus();n.setSelectionRange(n.value.length,n.value.length)}}
-    s.refocus=false;
+    bar.onclick=e=>{const lv=e.target.closest('[data-lv]');if(lv){openLine(lv.dataset.lv,null,null);el('lineInput').focus();return}
+      if(e.target.closest('[data-line=done]'))closeLine()};
   }
   function measureLayer(){
     const f=overlayFrame();if(!f)return;
@@ -224,7 +261,7 @@ const Editor = (() => {
   function syncSide(v){const area=el('verseText');if(area&&s.verse===v&&document.activeElement!==area){area.value=s.state.texts[v]||sentence(v);showFit(area.value)}}
   function renderSideLyrics(){
     const v=s.verse;
-    el('tabBody').innerHTML='<p class="lead">악보의 가사 칸을 눌러 바로 고치세요.</p><ul class="tips"><li>띄어쓰기나 Enter를 누르면 다음 음표로 넘어갑니다.</li><li>↑ ↓ 로 같은 음표의 다른 절로, 빈 칸에서 ⌫ 를 누르면 앞 음표로 갑니다.</li><li>세로 보조선이 지금 고치는 칸의 음표를 가리킵니다.</li></ul>'
+    el('tabBody').innerHTML='<p class="lead">악보의 가사 글자를 누르고 그대로 이어서 치세요.</p><ul class="tips"><li>누른 글자가 선택된 채로 그 절 전체가 한 줄로 열립니다. 문장 쓰듯 계속 치면 글자가 음표마다 나뉘어 악보에 바로 보입니다.</li><li>지금 커서가 있는 음표는 진한 칸과 세로 보조선으로 표시됩니다.</li><li>↑ ↓ 로 다른 절, Enter 나 완료로 마칩니다.</li></ul>'
       +(s.info.verses.length?'<details class="bulk"'+(s.bulkOpen?' open':'')+'><summary>한 절을 문장으로 통째로 고치기</summary><div class="chips" role="group" aria-label="절 선택">'+s.info.verses.map(x=>'<button data-verse="'+esc(x)+'" aria-pressed="'+(x===v)+'">'+verseLabel(x)+'</button>').join('')+'</div><textarea id="verseText" rows="5" spellcheck="false" aria-label="'+verseLabel(v)+' 가사"></textarea><p id="fit" class="fit" role="status"></p><p class="note">한 글자가 음표 하나에 차례로 들어갑니다. 늘여 부르는 음표는 _ 로 비우고, 한 음표에 여러 글자를 넣으려면 [ ]로 묶으세요.</p><div class="ed-row"><button id="resetVerse">'+verseLabel(v)+' 원래대로</button></div></details>':'<p class="note">이 곡의 악보에는 가사가 없습니다.</p>');
     if(!s.info.verses.length)return;
     el('tabBody').querySelector('details').ontoggle=e=>{s.bulkOpen=e.target.open};
@@ -338,7 +375,7 @@ const Editor = (() => {
   // 가사·송폼 편집은 원곡(곡 전체 한 번) 위에서, 결과 미리보기는 송폼대로 펼친 악보로 본다.
   function viewButtons(){
     document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===s.view));
-    el('viewHint').textContent=s.view==='source'?(s.tab==='lyrics'?'가사 칸을 눌러 바로 고치세요':s.tab==='form'?'마디를 끌어 구간을 고르세요':''):'송폼대로 펼친 악보입니다';
+    el('viewHint').textContent=s.view==='source'?(s.tab==='lyrics'?'가사 글자를 누르고 이어서 치세요':s.tab==='form'?'마디를 끌어 구간을 고르세요':''):'송폼대로 펼친 악보입니다';
   }
   function renderTab(){
     el('tabBody').onclick=null;
@@ -346,6 +383,7 @@ const Editor = (() => {
     ({lyrics:renderSideLyrics,form:renderForm,key:renderKey})[s.tab]();
   }
   function setTab(tab){
+    if(s.line)closeLine();
     const prevView=s.view;s.tab=tab;
     if(tab!=='key'&&s.view!=='source')s.view='source';
     if(tab==='key')s.view='result';
@@ -365,7 +403,7 @@ const Editor = (() => {
     s.mergeKey=merge;s.mergeAt=now;
     mutate(s.state);persist();history();if(!quiet)schedulePreview();
   }
-  function step(from,to){if(!s||!s[from].length)return;s[to].push(JSON.stringify(s.state));s.state=JSON.parse(s[from].pop());s.mergeKey=null;persist();history();renderTab();s.refocus=true;schedulePreview(0)}
+  function step(from,to){if(!s||!s[from].length)return;if(s.line){s.line=null;el('lineEdit').hidden=true}s[to].push(JSON.stringify(s.state));s.state=JSON.parse(s[from].pop());s.mergeKey=null;persist();history();renderTab();s.refocus=true;schedulePreview(0)}
   function schedulePreview(wait=250){
     clearTimeout(s.timer);s.rev++;const rev=s.rev, me=s;
     el('previewStatus').textContent='악보 갱신 중…';
@@ -391,11 +429,12 @@ const Editor = (() => {
     const h=s.hymn;
     el('panel').innerHTML='<div class="editor"><div class="ed-top"><a href="#mine" class="back">← 내 악보</a><input id="copyName" class="copy-name" value="'+esc(s.copy.name)+'" aria-label="악보 이름"><p class="origin">원본: <a href="#hymn/'+h.n+'">새찬송가 '+h.n+'장 '+esc(h.title)+'</a> · 원본은 바뀌지 않습니다</p><div class="ed-actions"><span id="saveState" class="save">자동 저장</span><button id="undo">되돌리기</button><button id="redo">다시 실행</button><button id="resetAll">처음 가져온 상태로</button></div></div>'
       +'<div class="ed-grid"><section class="ed-side"><div class="tabs" role="tablist"><button role="tab" data-tab="lyrics">가사</button><button role="tab" data-tab="form">송폼</button><button role="tab" data-tab="key">키·악기</button></div><div id="tabBody"></div></section>'
-      +'<section class="ed-preview"><div class="preview-head"><div class="views" role="group" aria-label="악보 보기"><button data-view="source">원곡에서 편집</button><button data-view="result">결과 미리보기</button></div><span id="viewHint" class="note"></span><span id="previewStatus" role="status"></span></div><div id="music"></div><small class="credit">채보 <a href="https://ccm4u.tistory.com/" target="_blank" rel="noopener">깔끔이 CCM</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> · <a href="https://github.com/joshuakeum9-cell/hymnal" target="_blank" rel="noopener">MusicXML 출처</a></small></section></div><div id="toast" class="toast" role="status" hidden></div></div>';
+      +'<section class="ed-preview"><div class="preview-head"><div class="views" role="group" aria-label="악보 보기"><button data-view="source">원곡에서 편집</button><button data-view="result">결과 미리보기</button></div><span id="viewHint" class="note"></span><span id="previewStatus" role="status"></span></div><div id="lineEdit" class="line-edit" hidden><div class="line-head"><span class="line-verses" role="group" aria-label="절 선택"></span><span id="lineFit" class="fit" role="status"></span><button data-line="done">완료</button></div><textarea id="lineInput" rows="2" autocomplete="off" spellcheck="false" aria-label="이 절 가사를 이어서 고치기"></textarea><p class="note">그대로 이어서 치세요. 글자가 음표에 차례로 나뉘어 악보에 바로 보입니다. 띄어쓰기는 자유, 늘여 부르는 음표는 _ , 한 음표에 여러 글자는 [ ]. ↑↓ 다른 절 · Enter 완료</p></div><div id="music"></div><small class="credit">채보 <a href="https://ccm4u.tistory.com/" target="_blank" rel="noopener">깔끔이 CCM</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> · <a href="https://github.com/joshuakeum9-cell/hymnal" target="_blank" rel="noopener">MusicXML 출처</a></small></section></div><div id="toast" class="toast" role="status" hidden></div></div>';
     el('copyName').oninput=e=>{s.copy.name=e.target.value.trim()||defaultName(h.n);s.copy.updated=Date.now();saveCopies()};
     el('undo').onclick=()=>step('undo','redo');el('redo').onclick=()=>step('redo','undo');
     el('resetAll').onclick=()=>{if(confirm('이 악보의 키·가사·송폼 변경을 모두 지우고 처음 가져온 상태로 돌릴까요? 되돌리기로 다시 살릴 수 있습니다.')){change(st=>{st.key=s.info.key;st.instrument='choir';st.edits={};st.texts={};st.clips=[];st.form=[full(s.info.bars.length)]});renderTab()}};
     document.querySelector('.tabs').onclick=e=>{const t=e.target.closest('[data-tab]');if(t)setTab(t.dataset.tab)};
+    bindLine();
     document.querySelector('.views').onclick=e=>{const b=e.target.closest('[data-view]');if(!b||b.dataset.view===s.view)return;s.view=b.dataset.view;viewButtons();schedulePreview(0)};
   }
   async function open(copy,hymn){
@@ -411,6 +450,8 @@ const Editor = (() => {
   }
   function close(){token++;if(s){clearTimeout(s.timer);clearTimeout(s.textTimer);clearTimeout(s.toastTimer)}s=null}
   let resizeTimer;
+  document.addEventListener('selectionchange',()=>{if(s?.line&&document.activeElement?.id==='lineInput')paintLine(caretToken(el('lineInput')))});
+  document.addEventListener('focusout',e=>{if(!s?.line||e.target.id!=='lineInput')return;const to=e.relatedTarget;if(to&&(to.closest('#lineEdit')||to.closest('.layer')))return;setTimeout(()=>{if(s?.line&&!document.activeElement?.closest?.('#lineEdit'))closeLine()},150)});
   window.addEventListener('resize',()=>{if(!s)return;clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(s)schedulePreview(0)},300)});
   document.addEventListener('keydown',e=>{
     if(!s||!(e.metaKey||e.ctrlKey))return;
