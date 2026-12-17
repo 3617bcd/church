@@ -96,7 +96,7 @@ const HymnArrangement = (() => {
         if(custom){
           bar.querySelectorAll('barline').forEach(e=>e.remove());
           if(n===section.start){
-            addLabel(doc,bar,(section.name||(section.verse?(verseOrder.indexOf(section.verse)+1)+'절':'구간'))+(section.repeat>1?' × '+section.repeat:''));
+            addLabel(doc,bar,(section.name||(section.verse?(verseOrder.indexOf(section.verse)+1)+'절':(section.start===1&&section.end===bars.length?'곡 전체':section.start+'~'+section.end+'마디')))+(section.repeat>1?' × '+section.repeat:''));
             if(section.repeat>1)applyRepeat(doc,bar,'left',section.repeat);
           }
           if(n===section.end&&section.repeat>1)applyRepeat(doc,bar,'right',section.repeat);

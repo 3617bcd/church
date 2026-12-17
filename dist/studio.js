@@ -2,7 +2,6 @@
 const Editor = (() => {
   const KEYS=['C','D♭','D','E♭','E','F','G♭','G','A♭','A','B♭','B'];
   const INSTRUMENTS=[['choir','합창 (원편성)'],['flute','플루트 (선율만)'],['clarinet','B♭ 클라리넷 (선율만)']];
-  const NAMES=['전주','절','후렴','간주','엔딩'];
   const HANGUL=/[\uAC00-\uD7A3\u3131-\u318E\u4E00-\u9FFF]/, PUNCT=/[.,!?;:'"·…“”‘’()]/;
   let engineReady, s=null, token=0;
 
@@ -21,12 +20,13 @@ const Editor = (() => {
   const verseLabel=v=>v?verseNo(v)+'절':'모든 절';
 
   function stateFor(id,info){
-    const fresh={key:info.key,instrument:'choir',edits:{},texts:{},form:[full(info.bars.length)]};
+    const fresh={key:info.key,instrument:'choir',edits:{},texts:{},clips:[],form:[full(info.bars.length)]};
     const st=store.get(copyKey(id),null);
     const ok=st&&Number.isInteger(st.key)&&st.key>=0&&st.key<12&&['choir','flute','clarinet'].includes(st.instrument)&&st.edits&&typeof st.edits==='object'&&Array.isArray(st.form)&&st.form.length
       &&st.form.every(f=>Number.isInteger(f.start)&&Number.isInteger(f.end)&&f.start>=1&&f.end<=info.bars.length&&f.start<=f.end&&Number.isInteger(f.repeat)&&f.repeat>=1&&f.repeat<=8);
     if(!ok)return fresh;
     if(!st.texts||typeof st.texts!=='object')st.texts={};
+    st.clips=(Array.isArray(st.clips)?st.clips:[]).filter(c=>c&&typeof c.name==='string'&&Number.isInteger(c.start)&&Number.isInteger(c.end)&&c.start>=1&&c.end<=info.bars.length&&c.start<=c.end);
     st.form.forEach(f=>{f.name=f.name||'';f.verse=f.verse||''});
     return st;
   }
@@ -92,73 +92,204 @@ const Editor = (() => {
     return ['warn','글자가 '+(n-m)+'개 모자랍니다. 마지막 음표 '+(n-m)+'개는 비워 둡니다.'];
   }
   function showFit(text){const [cls,msg]=fitMessage(s.verse,text);el('fit').className='fit '+cls;el('fit').textContent=msg}
-  function renderLyrics(){
+
+  // ---------- 악보 위 편집 레이어 ----------
+  // 원곡 보기(곡 전체 한 번)에서는 렌더된 마디 i가 원본 마디 i+1과 같다. 그 위에 입력칸·마디 상자를 겹친다.
+  function overlayFrame(){
+    const mount=el('music').firstElementChild, svg=mount?.querySelector('svg');
+    if(!svg||!s.osmd)return null;
+    const scale=svg.getBoundingClientRect().width/Number(svg.getAttribute('width')||svg.getBoundingClientRect().width);
+    const U=10*(s.osmd.zoom||1)*scale;
+    const layer=document.createElement('div');layer.className='layer';mount.append(layer);
+    return {layer,U,list:s.osmd.GraphicSheet.MeasureList};
+  }
+  const melodyEntries=staff=>{
+    const out=[];
+    for(const se of staff.staffEntries)for(const g of se.graphicalVoiceEntries){
+      const ve=g.parentVoiceEntry;
+      if(ve.ParentVoice.VoiceId!==1||ve.IsGrace||!g.notes.length||g.notes[0].sourceNote.isRest())continue;
+      out.push({se,g});
+    }
+    return out;
+  };
+  function lyricLayer(){
+    const f=overlayFrame();if(!f)return;
+    const {layer,U,list}=f, verses=s.info.verses;
+    if(list.length!==s.info.bars.length){layer.remove();return}
+    // 줄(시스템)마다 절별 가사 높이를 모은다. 가사가 없는 음표도 같은 줄 높이에 칸을 둔다.
+    const rows=new Map();
+    list.forEach(m=>{const st=m[0],sys=st.ParentMusicSystem;if(!rows.has(sys))rows.set(sys,{});const r=rows.get(sys);
+      for(const se of st.staffEntries)for(const l of se.LyricsEntries||[]){const v=String(l.LyricsEntry.VerseNumber);r[v]=Math.max(r[v]||0,l.GraphicalLabel.PositionAndShape.AbsolutePosition.y)}});
+    let html='';s.order={};verses.forEach(v=>s.order[v]=[]);
+    list.forEach((m,bi)=>{
+      const b=bi+1,staff=m[0],entries=melodyEntries(staff);
+      // 꾸밈음은 악보 엔진이 따로 그리므로 칸을 두지 않고, 나머지 음표 순서로 맞춘다.
+      const idx=s.mel[bi].map((n,i)=>n.querySelector('grace')?-1:i).filter(i=>i>=0);
+      if(entries.length!==idx.length)return;
+      const r=rows.get(staff.ParentMusicSystem), base=staff.PositionAndShape.AbsolutePosition.y+staff.PositionAndShape.BorderBottom+3;
+      const known=verses.map(v=>r[v]).filter(Boolean);
+      const yOf=(v,k)=>r[v]||(known.length?Math.max(...known)+2.5*(k-verses.filter(x=>r[x]).length+1):base+2.5*k);
+      entries.forEach(({se,g},k)=>{
+        const i=idx[k];
+        const head=g.notes[0].PositionAndShape.AbsolutePosition, cx=head.x+0.6;
+        const lastY=yOf(verses[verses.length-1],verses.length-1);
+        html+='<i class="gl" data-g="'+b+'.'+i+'" style="left:'+(cx*U)+'px;top:'+((head.y+1)*U)+'px;height:'+((lastY-head.y-2.6)*U)+'px"></i>';
+        verses.forEach((v,k)=>{
+          const lab=(se.LyricsEntries||[]).find(l=>String(l.LyricsEntry.VerseNumber)===v)?.GraphicalLabel.PositionAndShape;
+          const w=Math.max(2.4,lab?(lab.BorderRight-lab.BorderLeft)+0.8:2.4), y=yOf(v,k);
+          html+='<input class="ly" data-b="'+b+'" data-i="'+i+'" data-v="'+esc(v)+'" value="'+esc(value(b,i,v))+'" style="left:'+((cx-w/2)*U)+'px;top:'+((y-2.05)*U)+'px;width:'+(w*U)+'px;height:'+(2.3*U)+'px;font-size:'+(1.6*U)+'px" aria-label="'+verseLabel(v)+' '+b+'번째 마디 '+(i+1)+'번째 음표" autocomplete="off" spellcheck="false">';
+          s.order[v].push(b+'.'+i);
+        });
+      });
+    });
+    layer.innerHTML=html;
+    const move=(t,d)=>{const o=s.order[t.dataset.v],k=o.indexOf(t.dataset.b+'.'+t.dataset.i)+d;if(k<0||k>=o.length)return;const [b,i]=o[k].split('.');const n=layer.querySelector('[data-b="'+b+'"][data-i="'+i+'"][data-v="'+t.dataset.v+'"]');n.focus();n.select()};
+    layer.oninput=e=>{
+      const t=e.target;if(!t.dataset.v)return;
+      let text=t.value,next=false;
+      if(/\s$/.test(text)&&!e.isComposing){text=text.trim();t.value=text;next=true} // 띄어쓰기를 치면 다음 음표로
+      const b=Number(t.dataset.b),i=Number(t.dataset.i),v=t.dataset.v;
+      change(st=>{setLyric(st,b,i,v,text.trim());st.texts[v]=sentence(v)},'ly'+b+'.'+i+'.'+v,true);
+      s.layerDirty=true;syncSide(v);
+      if(next)move(t,1);
+    };
+    layer.onkeydown=e=>{
+      const t=e.target;if(!t.dataset.v||e.isComposing)return;
+      const atStart=t.selectionStart===0&&t.selectionEnd===0, atEnd=t.selectionStart===t.value.length;
+      if(e.key==='Enter'||e.key==='Tab'){e.preventDefault();move(t,e.shiftKey?-1:1)}
+      else if(e.key==='ArrowRight'&&atEnd){e.preventDefault();move(t,1)}
+      else if(e.key==='ArrowLeft'&&atStart){e.preventDefault();move(t,-1)}
+      else if(e.key==='Backspace'&&!t.value){e.preventDefault();move(t,-1)}
+      else if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+        const k=verses.indexOf(t.dataset.v)+(e.key==='ArrowDown'?1:-1),n=verses[k]&&layer.querySelector('[data-b="'+t.dataset.b+'"][data-i="'+t.dataset.i+'"][data-v="'+verses[k]+'"]');
+        if(n){e.preventDefault();n.focus();n.select()}
+      }
+    };
+    layer.addEventListener('focusin',e=>{const t=e.target;if(!t.dataset.v)return;layer.querySelectorAll('.gl.on').forEach(g=>g.classList.remove('on'));layer.querySelector('[data-g="'+t.dataset.b+'.'+t.dataset.i+'"]')?.classList.add('on');s.lastFocus=[t.dataset.b,t.dataset.i,t.dataset.v];if(s.verse!==t.dataset.v){s.verse=t.dataset.v;if(s.tab==='lyrics')renderSideLyrics()}});
+    layer.addEventListener('focusout',e=>{if(!layer.contains(e.relatedTarget)){layer.querySelectorAll('.gl.on').forEach(g=>g.classList.remove('on'));if(s.layerDirty){s.layerDirty=false;schedulePreview(600)}}});
+    if(s.lastFocus&&s.refocus){const [b,i,v]=s.lastFocus,n=layer.querySelector('[data-b="'+b+'"][data-i="'+i+'"][data-v="'+v+'"]');if(n){n.focus();n.setSelectionRange(n.value.length,n.value.length)}}
+    s.refocus=false;
+  }
+  function measureLayer(){
+    const f=overlayFrame();if(!f)return;
+    const {layer,U,list}=f;
+    if(list.length!==s.info.bars.length){layer.remove();return}
+    let html='';
+    list.forEach((m,bi)=>{
+      const top=m[0].PositionAndShape, bottom=m[m.length-1].PositionAndShape;
+      let low=bottom.AbsolutePosition.y+bottom.BorderBottom;
+      for(const se of m[0].staffEntries)for(const l of se.LyricsEntries||[])low=Math.max(low,l.GraphicalLabel.PositionAndShape.AbsolutePosition.y+0.8);
+      const x=top.AbsolutePosition.x,y=top.AbsolutePosition.y+top.BorderTop-1.5;
+      html+='<div class="mbox" data-bar="'+(bi+1)+'" style="left:'+(x*U)+'px;top:'+(y*U)+'px;width:'+((top.BorderRight-top.BorderLeft)*U)+'px;height:'+((low-y+0.6)*U)+'px"><span>'+(bi+1)+'</span></div>';
+    });
+    html+='<div class="selbar" id="selbar" hidden draggable="true"></div>';
+    layer.innerHTML=html;layer.classList.add('measures');
+    paintSelection();
+    const barAt=(x,y)=>document.elementsFromPoint(x,y).find(n=>n.classList?.contains('mbox'));
+    layer.onpointerdown=e=>{
+      const box=e.target.closest('.mbox');if(!box||e.button>0)return;
+      const b=Number(box.dataset.bar);
+      if(e.pointerType==='mouse'){e.preventDefault();s.sel={a:b,b,anchor:b,done:false};s.dragging=true;paintSelection()}
+      else s.tap={b,x:e.clientX,y:e.clientY};
+    };
+    layer.onpointermove=e=>{if(!s.dragging)return;const box=barAt(e.clientX,e.clientY);if(!box)return;const b=Number(box.dataset.bar);s.sel={a:Math.min(s.sel.anchor,b),b:Math.max(s.sel.anchor,b),anchor:s.sel.anchor,done:false};paintSelection()};
+    layer.onpointerup=e=>{
+      if(s.dragging){s.dragging=false;s.sel.done=true;paintSelection();return}
+      if(s.tap&&Math.hypot(e.clientX-s.tap.x,e.clientY-s.tap.y)<10){const b=s.tap.b; // 터치: 처음 마디, 끝 마디를 차례로 탭
+        s.sel=(!s.sel||s.sel.done&&s.sel.a!==s.sel.b||s.sel.anchor==null)?{a:b,b,anchor:b,done:true}:{a:Math.min(s.sel.anchor,b),b:Math.max(s.sel.anchor,b),anchor:null,done:true};paintSelection()}
+      s.tap=null;
+    };
+    const bar=el('selbar');
+    bar.ondragstart=e=>{if(!s.sel)return;e.dataTransfer.setData('text/x-hymn-range',JSON.stringify({start:s.sel.a,end:s.sel.b,name:''}));e.dataTransfer.effectAllowed='copy'};
+    bar.onclick=e=>{const a=e.target.closest('[data-sel]')?.dataset.sel;if(!a||!s.sel)return;
+      if(a==='copy')copySel();
+      else if(a==='add'){addSection({name:'',start:s.sel.a,end:s.sel.b});toast(s.sel.a+'~'+s.sel.b+'마디를 연주 순서 끝에 넣었습니다.')}
+      else if(a==='clear'){s.sel=null;paintSelection()}
+      else{saveClip(a==='custom'?(prompt('구간 이름','')||'').trim():a)}
+    };
+  }
+  function paintSelection(){
+    const layer=el('music').querySelector('.layer.measures');if(!layer)return;
+    layer.querySelectorAll('.mbox').forEach(m=>{const b=Number(m.dataset.bar);m.classList.toggle('sel',!!s.sel&&b>=s.sel.a&&b<=s.sel.b)});
+    const bar=el('selbar');
+    if(!s.sel||!s.sel.done){bar.hidden=true;return}
+    const last=layer.querySelector('.mbox[data-bar="'+s.sel.b+'"]');
+    bar.hidden=false;
+    bar.innerHTML='<b title="끌어서 연주 순서나 보관함에 놓으세요">⠿ '+s.sel.a+'~'+s.sel.b+'마디</b>'+['전주','후렴','간주','엔딩'].map(n=>'<button data-sel="'+n+'">'+n+'</button>').join('')+'<button data-sel="custom">이름…</button><button data-sel="add">순서에 추가</button><button data-sel="copy">복사</button><button data-sel="clear" aria-label="선택 해제">×</button>';
+    bar.style.left=Math.max(0,Math.min(last.offsetLeft,layer.clientWidth-bar.offsetWidth))+'px';
+    bar.style.top=(last.offsetTop+last.offsetHeight+4)+'px';
+  }
+
+  // ---------- 가사 (옆 패널: 문장으로 고치기) ----------
+  function syncSide(v){const area=el('verseText');if(area&&s.verse===v&&document.activeElement!==area){area.value=s.state.texts[v]||sentence(v);showFit(area.value)}}
+  function renderSideLyrics(){
     const v=s.verse;
-    el('tabBody').innerHTML='<div class="chips" role="group" aria-label="절 선택">'+s.info.verses.map(x=>'<button data-verse="'+esc(x)+'" aria-pressed="'+(x===v)+'">'+verseLabel(x)+'</button>').join('')+'</div>'
-      +(s.info.verses.length?'<label class="block">'+verseLabel(v)+' 가사를 문장으로 고치기<textarea id="verseText" rows="5" spellcheck="false"></textarea></label><p id="fit" class="fit" role="status"></p><p class="note">띄어쓰기는 자유롭게 쓰세요. 한 글자가 음표 하나에 차례로 들어갑니다. 늘여 부르는 음표는 _ 로 비우고, 한 음표에 여러 글자를 넣으려면 [ ]로 묶으세요.</p><div class="ed-row"><button id="resetVerse">'+verseLabel(v)+' 원래대로</button></div><h4>음표별로 고치기</h4><p class="note">마디마다 음표 순서대로 칸이 있습니다. 점선 칸은 원래 가사가 없는 음표입니다.</p><div id="noteGrid" class="note-grid"></div>':'<p class="note">이 곡의 악보에는 가사가 없습니다.</p>');
-    el('tabBody').onclick=e=>{const b=e.target.closest('[data-verse]');if(b){s.verse=b.dataset.verse;renderLyrics()}};
+    el('tabBody').innerHTML='<p class="lead">악보의 가사 칸을 눌러 바로 고치세요.</p><ul class="tips"><li>띄어쓰기나 Enter를 누르면 다음 음표로 넘어갑니다.</li><li>↑ ↓ 로 같은 음표의 다른 절로, 빈 칸에서 ⌫ 를 누르면 앞 음표로 갑니다.</li><li>세로 보조선이 지금 고치는 칸의 음표를 가리킵니다.</li></ul>'
+      +(s.info.verses.length?'<details class="bulk"'+(s.bulkOpen?' open':'')+'><summary>한 절을 문장으로 통째로 고치기</summary><div class="chips" role="group" aria-label="절 선택">'+s.info.verses.map(x=>'<button data-verse="'+esc(x)+'" aria-pressed="'+(x===v)+'">'+verseLabel(x)+'</button>').join('')+'</div><textarea id="verseText" rows="5" spellcheck="false" aria-label="'+verseLabel(v)+' 가사"></textarea><p id="fit" class="fit" role="status"></p><p class="note">한 글자가 음표 하나에 차례로 들어갑니다. 늘여 부르는 음표는 _ 로 비우고, 한 음표에 여러 글자를 넣으려면 [ ]로 묶으세요.</p><div class="ed-row"><button id="resetVerse">'+verseLabel(v)+' 원래대로</button></div></details>':'<p class="note">이 곡의 악보에는 가사가 없습니다.</p>');
     if(!s.info.verses.length)return;
-    const area=el('verseText');area.value=sentence(v);showFit(area.value);
+    el('tabBody').querySelector('details').ontoggle=e=>{s.bulkOpen=e.target.open};
+    el('tabBody').onclick=e=>{const b=e.target.closest('[data-verse]');if(b){s.verse=b.dataset.verse;renderSideLyrics()}};
+    const area=el('verseText');area.value=s.state.texts[v]||sentence(v);showFit(area.value);
     area.oninput=()=>{
-      showFit(area.value);clearTimeout(s.textTimer);
-      const text=area.value;
+      showFit(area.value);clearTimeout(s.textTimer);const text=area.value;
       s.textTimer=setTimeout(()=>{if(!s)return;change(st=>{
         const tokens=tokenize(text);
         slots(v).forEach(([b,i],k)=>setLyric(st,b,i,v,tokens[k]?.t??''));
         st.texts[v]=text;
-      },'text'+v);renderGrid()},300);
+      },'text'+v)},300);
     };
     el('resetVerse').onclick=()=>{change(st=>{
       for(const b of Object.keys(st.edits))for(const i of Object.keys(st.edits[b])){delete st.edits[b][i][v];if(!Object.keys(st.edits[b][i]).length)delete st.edits[b][i]}
       for(const b of Object.keys(st.edits))if(!Object.keys(st.edits[b]).length)delete st.edits[b];
       delete st.texts[v];
-    });renderLyrics()};
-    renderGrid();
-  }
-  function renderGrid(){
-    const grid=el('noteGrid');if(!grid)return;const v=s.verse;
-    const focus=document.activeElement?.dataset?.b?[document.activeElement.dataset.b,document.activeElement.dataset.i]:null;
-    grid.innerHTML=s.mel.map((notes,bi)=>'<div class="bar-box"><span class="bar-no">'+(bi+1)+'</span><div class="bar-notes">'+(notes.length?notes.map((_,i)=>{
-      const b=bi+1, slot=source(b,i,v)||has(b,i,v);
-      return '<input data-b="'+b+'" data-i="'+i+'" class="'+(slot?'':'extra')+'" value="'+esc(value(b,i,v))+'" aria-label="'+b+'번째 마디 '+(i+1)+'번째 음표 가사">';
-    }).join(''):'<span class="rest">쉼</span>')+'</div></div>').join('');
-    if(focus){const back=grid.querySelector('[data-b="'+focus[0]+'"][data-i="'+focus[1]+'"]');if(back){back.focus();back.setSelectionRange(back.value.length,back.value.length)}}
-    grid.oninput=e=>{
-      const t=e.target;if(!t.dataset.b)return;
-      const b=Number(t.dataset.b),i=Number(t.dataset.i),text=t.value.trim();
-      change(st=>{setLyric(st,b,i,v,text);st.texts[v]=sentence(v)},'grid'+v+'.'+b+'.'+i);
-      t.classList.toggle('extra',!(source(b,i,v)||has(b,i,v)));
-      const area=el('verseText');area.value=s.state.texts[v];showFit(area.value);
-    };
+    });renderSideLyrics()};
   }
 
   // ---------- 송폼 ----------
-  function snippet(b){const v=s.info.verses[0];if(!v)return '';return s.mel[b-1].map((_,i)=>value(b,i,v)).join('').slice(0,4)}
+  const rangeLabel=f=>f.start+'~'+f.end+'마디';
+  const secLabel=f=>f.name||(f.verse?verseLabel(f.verse):f.start===1&&f.end===s.info.bars.length?'곡 전체':rangeLabel(f));
+  function addSection(sec,at){
+    const f={name:sec.name||'',start:sec.start,end:sec.end,verse:sec.verse||'',repeat:sec.repeat||1};
+    change(st=>{const k=at==null?st.form.length:at;st.form.splice(k,0,f)});
+    if(s.tab==='form')renderForm();
+  }
+  function saveClip(name){
+    if(!s.sel||!name)return;
+    change(st=>{st.clips=st.clips||[];st.clips.push({name,start:s.sel.a,end:s.sel.b})});
+    toast('‘'+name+'’('+s.sel.a+'~'+s.sel.b+'마디)를 구간 보관함에 담았습니다. 연주 순서로 끌어 놓으세요.');
+    s.sel=null;paintSelection();if(s.tab==='form')renderForm();
+  }
+  function copySel(){if(!s.sel)return;s.clipboard={name:'',start:s.sel.a,end:s.sel.b};toast(s.sel.a+'~'+s.sel.b+'마디를 복사했습니다. 연주 순서를 누르고 ⌘V(Ctrl+V)로 붙여넣으세요.')}
+  function paste(){if(!s.clipboard)return;const at=s.activeRow==null?null:s.activeRow+1;addSection(s.clipboard,at);toast(rangeLabel(s.clipboard)+'를 '+(at==null?'끝에':(at)+'번째 뒤에')+' 붙여넣었습니다.')}
+  function toast(msg){const t=el('toast');if(!t)return;t.textContent=msg;t.hidden=false;clearTimeout(s.toastTimer);s.toastTimer=setTimeout(()=>{t.hidden=true},3200)}
   function renderForm(){
-    const max=s.info.bars.length, form=s.state.form, sel=s.sel;
-    const flow=form.map(f=>(f.name||verseLabel(f.verse))+(f.repeat>1?' ×'+f.repeat:''));
+    const max=s.info.bars.length, form=s.state.form, clips=s.state.clips||[];
     const total=form.reduce((t,f)=>t+(f.end-f.start+1)*f.repeat,0);
-    el('tabBody').innerHTML='<div class="flow" aria-label="연주 순서 요약">'+flow.map(t=>'<span>'+esc(t)+'</span>').join('<i>→</i>')+'<small>총 '+total+'마디</small></div>'
+    el('tabBody').innerHTML='<div class="flow" aria-label="연주 순서 요약">'+form.map(f=>'<span>'+esc(secLabel(f)+(f.repeat>1?' ×'+f.repeat:''))+'</span>').join('<i>→</i>')+'<small>총 '+total+'마디</small></div>'
+      +'<ol class="steps"><li><b>원곡</b> 악보에서 마디를 끌어 고릅니다. (터치는 처음·끝 마디를 차례로 탭)</li><li>이름을 붙여 <b>구간 보관함</b>에 담거나, 선택 막대를 바로 <b>연주 순서</b>로 끌어 놓습니다.</li><li>보관함 구간은 몇 번이든 끌어 놓을 수 있습니다. ⌘C·⌘V 복사 붙여넣기도 됩니다.</li></ol>'
+      +'<h4>구간 보관함</h4><div class="clips" id="clips">'+[{name:'곡 전체',start:1,end:max,fixed:true},...clips].map((c,i)=>'<div class="clip" draggable="true" data-clip="'+(c.fixed?-1:i-1)+'"><span class="grip" aria-hidden="true">⠿</span><b>'+esc(c.name)+'</b><small>'+rangeLabel(c)+'</small><button data-cact="add" aria-label="'+esc(c.name)+' 순서 끝에 추가">+</button>'+(c.fixed?'':'<button data-cact="del" aria-label="'+esc(c.name)+' 보관함에서 빼기">×</button>')+'</div>').join('')+'</div>'
       +'<div class="ed-row presets"><span>빠르게 시작</span><button data-preset="orig">원곡 그대로</button>'+(s.info.verses.length>1?'<button data-preset="verses">절마다 한 번씩 ('+s.info.verses.length+'절)</button>':'')+'</div>'
-      +'<h4>1. 마디를 눌러 구간 고르기</h4><div class="bar-map" id="barMap">'+s.info.bars.map((_,i)=>{const b=i+1,on=sel&&b>=sel.a&&b<=sel.b;return '<button data-bar="'+b+'" class="'+(on?'sel':'')+'" aria-pressed="'+!!on+'"><b>'+b+'</b><small>'+esc(snippet(b)||'·')+'</small></button>'}).join('')+'</div>'
-      +'<p class="note" id="selInfo">'+(sel?(sel.done?'선택한 구간: '+sel.a+'~'+sel.b+'마디':sel.a+'마디부터 시작. 끝 마디를 누르세요.'):'처음 마디와 끝 마디를 차례로 누르세요. 고르지 않으면 곡 전체로 추가합니다.')+'</p>'
-      +'<h4>2. 이름을 골라 순서에 추가</h4><div class="ed-row add-row">'+NAMES.map(n=>'<button data-add="'+n+'">+ '+n+'</button>').join('')+'<input id="customName" placeholder="직접 입력" aria-label="구간 이름 직접 입력"><button id="addCustom">추가</button></div>'
-      +'<h4>연주 순서 <small class="note">끌어서 순서를 바꿀 수 있습니다</small></h4><ol class="sections" id="sections">'+form.map((f,i)=>'<li class="sec" draggable="true" data-row="'+i+'"><span class="grip" aria-hidden="true">⋮⋮</span><div class="sec-main"><input data-field="name" value="'+esc(f.name)+'" placeholder="'+esc(verseLabel(f.verse))+'" aria-label="구간 이름"><span class="range"><input type="number" min="1" max="'+max+'" data-field="start" value="'+f.start+'" aria-label="시작 마디">~<input type="number" min="1" max="'+max+'" data-field="end" value="'+f.end+'" aria-label="끝 마디">마디</span><select data-field="verse" aria-label="부를 절">'+options([['','모든 절'],...s.info.verses.map(v=>[v,verseLabel(v)])],f.verse)+'</select><span class="stepper"><button data-act="less" aria-label="반복 줄이기" '+(f.repeat<=1?'disabled':'')+'>−</button><b>'+f.repeat+'번</b><button data-act="more" aria-label="반복 늘리기" '+(f.repeat>=8?'disabled':'')+'>+</button></span></div><div class="sec-actions"><button data-act="up" '+(!i?'disabled':'')+' aria-label="위로">↑</button><button data-act="down" '+(i===form.length-1?'disabled':'')+' aria-label="아래로">↓</button><button data-act="dup">복제</button><button data-act="remove" '+(form.length===1?'disabled':'')+'>삭제</button></div><p class="err" role="status"></p></li>').join('')+'</ol>';
-    const range=()=>s.sel?[s.sel.a,s.sel.done?s.sel.b:s.sel.a]:[1,max];
-    const add=name=>{
-      const [a,b]=range();let verse='',label=name;
-      if(name==='절'){const k=s.state.form.filter(f=>f.verse).length;verse=s.info.verses[k]||'';label=verse?verseLabel(verse):'절'}
-      change(st=>st.form.push({name:label,start:a,end:b,verse,repeat:1}));s.sel=null;renderForm();
-    };
-    el('barMap').onclick=e=>{const t=e.target.closest('[data-bar]');if(!t)return;const b=Number(t.dataset.bar);
-      s.sel=(!s.sel||s.sel.done)?{a:b,b,done:false}:{a:Math.min(s.sel.a,b),b:Math.max(s.sel.a,b),done:true};renderForm()};
-    el('tabBody').querySelectorAll('[data-add]').forEach(btn=>btn.onclick=()=>add(btn.dataset.add));
-    el('addCustom').onclick=()=>{const n=el('customName').value.trim();if(n)add(n);else el('customName').focus()};
-    el('customName').onkeydown=e=>{if(e.key==='Enter')el('addCustom').click()};
-    el('tabBody').querySelectorAll('[data-preset]').forEach(btn=>btn.onclick=()=>{
-      change(st=>{st.form=btn.dataset.preset==='orig'?[full(max)]:s.info.verses.map(v=>({name:verseLabel(v),start:1,end:max,verse:v,repeat:1}))});renderForm();
-    });
-    const list=el('sections');
+      +'<h4>연주 순서 <small class="note">여기로 끌어 놓기 · 끌어서 순서 바꾸기</small></h4><ol class="sections" id="sections" tabindex="0" aria-label="연주 순서">'+form.map((f,i)=>'<li class="sec'+(s.activeRow===i?' active':'')+'" draggable="true" data-row="'+i+'"><span class="grip" aria-hidden="true">⋮⋮</span><div class="sec-main"><input data-field="name" value="'+esc(f.name)+'" placeholder="'+esc(secLabel({...f,name:''}))+'" aria-label="구간 이름"><span class="range"><input type="number" min="1" max="'+max+'" data-field="start" value="'+f.start+'" aria-label="시작 마디">~<input type="number" min="1" max="'+max+'" data-field="end" value="'+f.end+'" aria-label="끝 마디">마디</span><select data-field="verse" aria-label="부를 절">'+options([['','모든 절'],...s.info.verses.map(v=>[v,verseLabel(v)])],f.verse)+'</select><span class="stepper"><button data-act="less" aria-label="반복 줄이기" '+(f.repeat<=1?'disabled':'')+'>−</button><b>'+f.repeat+'번</b><button data-act="more" aria-label="반복 늘리기" '+(f.repeat>=8?'disabled':'')+'>+</button></span></div><div class="sec-actions"><button data-act="show">악보에서 보기</button><button data-act="dup">복제</button><button data-act="remove" '+(form.length===1?'disabled':'')+'>삭제</button></div><p class="err" role="status"></p></li>').join('')+'<li class="drop-end" aria-hidden="true">여기에 놓으면 맨 끝에 추가</li></ol>';
+    const clipsEl=el('clips'),list=el('sections');
+    const clipOf=i=>i<0?{name:'',start:1,end:max}:{...(s.state.clips[i])};
+    clipsEl.ondragstart=e=>{const c=e.target.closest('[data-clip]');if(!c)return;e.dataTransfer.setData('text/x-hymn-range',JSON.stringify(clipOf(Number(c.dataset.clip))));e.dataTransfer.effectAllowed='copy'};
+    clipsEl.onclick=e=>{const c=e.target.closest('[data-clip]');if(!c)return;const i=Number(c.dataset.clip),act=e.target.closest('[data-cact]')?.dataset.cact;
+      if(act==='add'){addSection(clipOf(i));return}
+      if(act==='del'){change(st=>st.clips.splice(i,1));renderForm();return}
+      const r=clipOf(i);s.sel={a:r.start,b:r.end,anchor:null,done:true};showSource();};
+    // 보관함·악보 선택은 복사(copy), 순서 안의 이동은 move
+    const slot=e=>{const li=e.target.closest('li.sec');if(!li)return s.state.form.length;const r=li.getBoundingClientRect();return Number(li.dataset.row)+(e.clientY>r.top+r.height/2?1:0)};
+    list.ondragstart=e=>{const li=e.target.closest('li.sec');if(!li)return;s.drag=Number(li.dataset.row);e.dataTransfer.setData('text/x-hymn-row',li.dataset.row);e.dataTransfer.effectAllowed='move';li.classList.add('dragging')};
+    list.ondragover=e=>{const types=[...e.dataTransfer.types];if(!types.includes('text/x-hymn-range')&&!types.includes('text/x-hymn-row'))return;e.preventDefault();e.dataTransfer.dropEffect=types.includes('text/x-hymn-row')?'move':'copy';
+      list.querySelectorAll('.before,.after').forEach(x=>x.classList.remove('before','after'));const li=e.target.closest('li.sec');
+      if(li){const r=li.getBoundingClientRect();li.classList.add(e.clientY>r.top+r.height/2?'after':'before')}else list.querySelector('.drop-end').classList.add('before');list.classList.add('dropping')};
+    list.ondragleave=e=>{if(!list.contains(e.relatedTarget)){list.classList.remove('dropping');list.querySelectorAll('.before,.after').forEach(x=>x.classList.remove('before','after'))}};
+    list.ondragend=()=>{s.drag=null;list.classList.remove('dropping')};
+    list.ondrop=e=>{e.preventDefault();list.classList.remove('dropping');const at=slot(e),range=e.dataTransfer.getData('text/x-hymn-range');
+      if(range){const r=JSON.parse(range);addSection(r,at);toast(rangeLabel(r)+'를 연주 순서에 넣었습니다.');return}
+      const from=s.drag;s.drag=null;if(from==null)return;
+      change(st=>{const [m]=st.form.splice(from,1);st.form.splice(at>from?at-1:at,0,m)});renderForm()};
+    list.onfocusin=e=>{const li=e.target.closest('li.sec');if(li)s.activeRow=Number(li.dataset.row)};
     list.oninput=e=>{
       const key=e.target.dataset.field;if(!key)return;
       const row=e.target.closest('li'),i=Number(row.dataset.row),err=row.querySelector('.err');
@@ -167,30 +298,30 @@ const Editor = (() => {
         if(!Number.isInteger(a)||!Number.isInteger(b)||a<1||b>max||a>b){err.textContent='1~'+max+' 사이에서 시작 마디가 끝 마디보다 크지 않게 입력하세요. 고칠 때까지 이 값은 저장되지 않습니다.';return}
         err.textContent='';change(st=>{st.form[i].start=a;st.form[i].end=b},'range'+i);
       }else change(st=>{st.form[i][key]=e.target.value},key+i);
-      if(key!=='name')renderForm();else updateFlow();
+      if(key==='verse')renderForm();else updateFlow();
     };
     list.onclick=e=>{
+      const li=e.target.closest('li.sec');if(li){s.activeRow=Number(li.dataset.row);list.querySelectorAll('.active').forEach(x=>x.classList.remove('active'));li.classList.add('active')}
       const act=e.target.closest('[data-act]')?.dataset.act;if(!act)return;
-      const i=Number(e.target.closest('li').dataset.row);
+      const i=Number(li.dataset.row);
+      if(act==='show'){const f=s.state.form[i];s.sel={a:f.start,b:f.end,anchor:null,done:true};showSource();return}
       change(st=>{const f=st.form;
         if(act==='less')f[i].repeat=Math.max(1,f[i].repeat-1);
         else if(act==='more')f[i].repeat=Math.min(8,f[i].repeat+1);
-        else if(act==='remove')f.splice(i,1);
+        else if(act==='remove'){f.splice(i,1);s.activeRow=null}
         else if(act==='dup')f.splice(i+1,0,{...f[i]});
-        else{const j=i+(act==='up'?-1:1);[f[i],f[j]]=[f[j],f[i]]}
       });renderForm();
     };
-    list.ondragstart=e=>{const li=e.target.closest('li');if(!li)return;s.drag=Number(li.dataset.row);e.dataTransfer.effectAllowed='move';li.classList.add('dragging')};
-    list.ondragover=e=>{if(s.drag==null)return;e.preventDefault();list.querySelectorAll('.over').forEach(x=>x.classList.remove('over'));e.target.closest('li')?.classList.add('over')};
-    list.ondragend=()=>{s.drag=null;list.querySelectorAll('.over,.dragging').forEach(x=>x.classList.remove('over','dragging'))};
-    list.ondrop=e=>{e.preventDefault();const li=e.target.closest('li');if(s.drag==null||!li)return;const from=s.drag,to=Number(li.dataset.row);s.drag=null;
-      if(from!==to)change(st=>{const [m]=st.form.splice(from,1);st.form.splice(to,0,m)});renderForm()};
+    el('tabBody').querySelectorAll('[data-preset]').forEach(btn=>btn.onclick=()=>{
+      change(st=>{st.form=btn.dataset.preset==='orig'?[full(max)]:s.info.verses.map(v=>({name:verseLabel(v),start:1,end:max,verse:v,repeat:1}))});renderForm();
+    });
   }
   function updateFlow(){
     const f=el('tabBody').querySelector('.flow');if(!f)return;
     const form=s.state.form,total=form.reduce((t,x)=>t+(x.end-x.start+1)*x.repeat,0);
-    f.innerHTML=form.map(x=>'<span>'+esc((x.name||verseLabel(x.verse))+(x.repeat>1?' ×'+x.repeat:''))+'</span>').join('<i>→</i>')+'<small>총 '+total+'마디</small>';
+    f.innerHTML=form.map(x=>'<span>'+esc(secLabel(x)+(x.repeat>1?' ×'+x.repeat:''))+'</span>').join('<i>→</i>')+'<small>총 '+total+'마디</small>';
   }
+  function showSource(){if(s.view!=='source'){s.view='source';viewButtons();schedulePreview(0)}else{paintSelection();el('music').querySelector('.mbox.sel')?.scrollIntoView({block:'center',behavior:'smooth'})}}
 
   // ---------- 키·악기 ----------
   function renderKey(){
@@ -204,10 +335,22 @@ const Editor = (() => {
   }
 
   // ---------- 공통 ----------
+  // 가사·송폼 편집은 원곡(곡 전체 한 번) 위에서, 결과 미리보기는 송폼대로 펼친 악보로 본다.
+  function viewButtons(){
+    document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===s.view));
+    el('viewHint').textContent=s.view==='source'?(s.tab==='lyrics'?'가사 칸을 눌러 바로 고치세요':s.tab==='form'?'마디를 끌어 구간을 고르세요':''):'송폼대로 펼친 악보입니다';
+  }
   function renderTab(){
     el('tabBody').onclick=null;
     document.querySelectorAll('.tabs [data-tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===s.tab));
-    ({lyrics:renderLyrics,form:renderForm,key:renderKey})[s.tab]();
+    ({lyrics:renderSideLyrics,form:renderForm,key:renderKey})[s.tab]();
+  }
+  function setTab(tab){
+    const prevView=s.view;s.tab=tab;
+    if(tab!=='key'&&s.view!=='source')s.view='source';
+    if(tab==='key')s.view='result';
+    renderTab();viewButtons();
+    if(prevView!==s.view)schedulePreview(0);else redrawLayer();
   }
   function persist(){
     const ok=store.set(copyKey(s.copy.id),s.state);
@@ -216,38 +359,44 @@ const Editor = (() => {
     el('saveState').className='save '+(ok?'':'warn');
   }
   function history(){el('undo').disabled=!s.undo.length;el('redo').disabled=!s.redo.length}
-  function change(mutate,merge){
+  function change(mutate,merge,quiet){
     const now=Date.now();
     if(!(merge&&merge===s.mergeKey&&now-s.mergeAt<1500)){s.undo.push(JSON.stringify(s.state));if(s.undo.length>80)s.undo.shift();s.redo=[]}
     s.mergeKey=merge;s.mergeAt=now;
-    mutate(s.state);persist();history();schedulePreview();
+    mutate(s.state);persist();history();if(!quiet)schedulePreview();
   }
-  function step(from,to){if(!s||!s[from].length)return;s[to].push(JSON.stringify(s.state));s.state=JSON.parse(s[from].pop());s.mergeKey=null;persist();history();renderTab();schedulePreview()}
-  function schedulePreview(){
+  function step(from,to){if(!s||!s[from].length)return;s[to].push(JSON.stringify(s.state));s.state=JSON.parse(s[from].pop());s.mergeKey=null;persist();history();renderTab();s.refocus=true;schedulePreview(0)}
+  function schedulePreview(wait=250){
     clearTimeout(s.timer);s.rev++;const rev=s.rev, me=s;
     el('previewStatus').textContent='악보 갱신 중…';
-    s.timer=setTimeout(()=>draw(me,rev),250);
+    s.timer=setTimeout(()=>draw(me,rev),wait);
   }
+  function redrawLayer(){el('music').querySelector('.layer')?.remove();if(s.view!=='source')return;if(s.tab==='lyrics')lyricLayer();else if(s.tab==='form')measureLayer()}
   async function draw(me,rev){
     if(s!==me||rev!==me.rev)return;
     try{
-      const doc=HymnArrangement.build(me.doc,me.state);
-      const mount=document.createElement('div');el('music').replaceChildren(mount);
+      const state=me.view==='source'?{...me.state,form:[full(me.info.bars.length)]}:me.state;
+      const doc=HymnArrangement.build(me.doc,state);
+      const mount=document.createElement('div');mount.className='score-mount';
       const r=new window.opensheetmusicdisplay.OpenSheetMusicDisplay(mount,{autoResize:false,drawTitle:false,drawComposer:false,drawLyricist:false,backend:'svg'});
+      el('music').replaceChildren(mount);
       await r.load(doc);
       if(s!==me||rev!==me.rev)return;
-      r.render();el('previewStatus').textContent='';
-    }catch{if(s===me&&rev===me.rev)el('previewStatus').textContent='악보를 표시하지 못했습니다. 마지막 변경을 되돌려 보세요.'}
+      r.zoom=el('music').clientWidth<520?0.7:1; // 좁은 화면에서는 줄여서 음표 간격을 확보한다
+      r.render();me.osmd=r;el('previewStatus').textContent='';
+      redrawLayer();
+    }catch(err){console.error(err);if(s===me&&rev===me.rev)el('previewStatus').textContent='악보를 표시하지 못했습니다. 마지막 변경을 되돌려 보세요.'}
   }
   function layout(){
     const h=s.hymn;
     el('panel').innerHTML='<div class="editor"><div class="ed-top"><a href="#mine" class="back">← 내 악보</a><input id="copyName" class="copy-name" value="'+esc(s.copy.name)+'" aria-label="악보 이름"><p class="origin">원본: <a href="#hymn/'+h.n+'">새찬송가 '+h.n+'장 '+esc(h.title)+'</a> · 원본은 바뀌지 않습니다</p><div class="ed-actions"><span id="saveState" class="save">자동 저장</span><button id="undo">되돌리기</button><button id="redo">다시 실행</button><button id="resetAll">처음 가져온 상태로</button></div></div>'
       +'<div class="ed-grid"><section class="ed-side"><div class="tabs" role="tablist"><button role="tab" data-tab="lyrics">가사</button><button role="tab" data-tab="form">송폼</button><button role="tab" data-tab="key">키·악기</button></div><div id="tabBody"></div></section>'
-      +'<section class="ed-preview"><div class="preview-head"><h3>미리보기</h3><span id="previewStatus" role="status"></span></div><div id="music"></div><small class="credit">채보 <a href="https://ccm4u.tistory.com/" target="_blank" rel="noopener">깔끔이 CCM</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> · <a href="https://github.com/joshuakeum9-cell/hymnal" target="_blank" rel="noopener">MusicXML 출처</a></small></section></div></div>';
+      +'<section class="ed-preview"><div class="preview-head"><div class="views" role="group" aria-label="악보 보기"><button data-view="source">원곡에서 편집</button><button data-view="result">결과 미리보기</button></div><span id="viewHint" class="note"></span><span id="previewStatus" role="status"></span></div><div id="music"></div><small class="credit">채보 <a href="https://ccm4u.tistory.com/" target="_blank" rel="noopener">깔끔이 CCM</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> · <a href="https://github.com/joshuakeum9-cell/hymnal" target="_blank" rel="noopener">MusicXML 출처</a></small></section></div><div id="toast" class="toast" role="status" hidden></div></div>';
     el('copyName').oninput=e=>{s.copy.name=e.target.value.trim()||defaultName(h.n);s.copy.updated=Date.now();saveCopies()};
     el('undo').onclick=()=>step('undo','redo');el('redo').onclick=()=>step('redo','undo');
-    el('resetAll').onclick=()=>{if(confirm('이 악보의 키·가사·송폼 변경을 모두 지우고 처음 가져온 상태로 돌릴까요? 되돌리기로 다시 살릴 수 있습니다.')){change(st=>{st.key=s.info.key;st.instrument='choir';st.edits={};st.texts={};st.form=[full(s.info.bars.length)]});renderTab()}};
-    document.querySelector('.tabs').onclick=e=>{const t=e.target.closest('[data-tab]');if(t){s.tab=t.dataset.tab;renderTab()}};
+    el('resetAll').onclick=()=>{if(confirm('이 악보의 키·가사·송폼 변경을 모두 지우고 처음 가져온 상태로 돌릴까요? 되돌리기로 다시 살릴 수 있습니다.')){change(st=>{st.key=s.info.key;st.instrument='choir';st.edits={};st.texts={};st.clips=[];st.form=[full(s.info.bars.length)]});renderTab()}};
+    document.querySelector('.tabs').onclick=e=>{const t=e.target.closest('[data-tab]');if(t)setTab(t.dataset.tab)};
+    document.querySelector('.views').onclick=e=>{const b=e.target.closest('[data-view]');if(!b||b.dataset.view===s.view)return;s.view=b.dataset.view;viewButtons();schedulePreview(0)};
   }
   async function open(copy,hymn){
     close();const me=++token;
@@ -256,14 +405,20 @@ const Editor = (() => {
       const [xml]=await Promise.all([fetch('parts/'+hymn.n+'.xml').then(r=>{if(!r.ok)throw Error('악보 파일');return r.text()}),loadEngine()]);
       if(me!==token)return;
       const doc=new DOMParser().parseFromString(xml,'application/xml'),info=HymnArrangement.sourceInfo(doc);
-      s={copy,hymn,doc,info,mel:info.bars.map(HymnArrangement.melody),state:stateFor(copy.id,info),tab:'lyrics',verse:info.verses[0]||'',sel:null,undo:[],redo:[],mergeKey:null,mergeAt:0,timer:0,textTimer:0,rev:0,drag:null};
-      layout();renderTab();history();schedulePreview();
+      s={copy,hymn,doc,info,mel:info.bars.map(HymnArrangement.melody),state:stateFor(copy.id,info),tab:'lyrics',view:'source',verse:info.verses[0]||'',sel:null,undo:[],redo:[],mergeKey:null,mergeAt:0,timer:0,textTimer:0,rev:0,drag:null,activeRow:null,clipboard:null};
+      layout();renderTab();viewButtons();history();schedulePreview(0);
     }catch{if(me===token)el('panel').innerHTML='<p class="empty">편집할 악보를 불러오지 못했습니다. <a href="#mine">내 악보</a>로 돌아가 다시 열어 주세요.</p>'}
   }
-  function close(){token++;if(s){clearTimeout(s.timer);clearTimeout(s.textTimer)}s=null}
+  function close(){token++;if(s){clearTimeout(s.timer);clearTimeout(s.textTimer);clearTimeout(s.toastTimer)}s=null}
+  let resizeTimer;
+  window.addEventListener('resize',()=>{if(!s)return;clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(s)schedulePreview(0)},300)});
   document.addEventListener('keydown',e=>{
-    if(!s||!(e.metaKey||e.ctrlKey)||e.key.toLowerCase()!=='z'||/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName))return;
-    e.preventDefault();e.shiftKey?step('redo','undo'):step('undo','redo');
+    if(!s||!(e.metaKey||e.ctrlKey))return;
+    const typing=/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
+    const k=e.key.toLowerCase();
+    if(k==='z'&&!typing){e.preventDefault();e.shiftKey?step('redo','undo'):step('undo','redo')}
+    else if(s.tab==='form'&&k==='c'&&!typing&&s.sel?.done&&!String(getSelection())){e.preventDefault();copySel()}
+    else if(s.tab==='form'&&k==='v'&&!typing&&s.clipboard){e.preventDefault();paste()}
   });
   return {open,close,isOpen:id=>!!s&&s.copy.id===id};
 })();
